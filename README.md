@@ -1,40 +1,32 @@
 # RP6 Companion
 
-Un utilitaire en français pour préparer sur ordinateur une bibliothèque de jeux destinée à la **Retroid Pocket 6, 8 Go**. Il crée une fiche par fichier avec des réglages à privilégier, les raisons de chaque conseil et les vérifications à faire sur la console. L’audit fonctionne hors ligne.
+Prepare a game library for the **Retroid Pocket 6 with 8 GB of RAM**. Review settings for each game, compare an original with a smaller copy, and investigate launch problems over USB. Your library and test history stay on your computer.
 
-**[Guide complet](LISEZ-MOI.md) · [Sources et méthode](SOURCES.md) · [Signaler un réglage](CONTRIBUTING.md)**
+**[Download the bilingual 3.1 preview](https://github.com/tmorel-eng/rp6-companion/archive/refs/heads/develop/comparaison-conversions.zip)** · [English guide](https://github.com/tmorel-eng/rp6-companion/blob/develop/comparaison-conversions/GUIDE.md) · [Guide en français](https://github.com/tmorel-eng/rp6-companion/blob/develop/comparaison-conversions/LISEZ-MOI.md) · [Development and testing](https://github.com/tmorel-eng/rp6-companion/pull/1)
 
-## Essayer la version 3.0 en une minute
+## Which version should I use?
 
-1. Télécharger le ZIP du projet et le décompresser sur un ordinateur équipé de [Python 3.10 ou plus récent](https://www.python.org/downloads/) avec Tcl/Tk.
-2. Sous Windows, ouvrir **Lancer_Retroid.bat**. Sous Linux ou macOS, exécuter `python3 retroid_audit.py`.
-3. Dans **Conseils**, cliquer sur **Démonstration** puis **Ouvrir le rapport**. Les sept exemples sont fictifs. Aucun jeu ou appareil n’est nécessaire.
-4. Dans **Audit PC**, sélectionner un dossier de jeux et un dossier de résultats séparé, puis **Auditer**. Dans **Conseils**, double-cliquer sur un jeu pour consulter sa fiche.
+| Version | Language | What you get |
+|---|---|---|
+| [3.1 preview](https://github.com/tmorel-eng/rp6-companion/tree/develop/comparaison-conversions) | English and French | Expanded game profiles, a combined PC and USB library, guided launch tests and a Windows launcher. On-device validation is still required. |
+| [3.0 on main](https://github.com/tmorel-eng/rp6-companion/tree/main) | French | The original release with local scans, conversion checks and individual game reports. See the [3.0 guide](https://github.com/tmorel-eng/rp6-companion/blob/41ba67d6d7ddcc5e50741502d8542cf46d531803/LISEZ-MOI.md). |
 
-Pour démarrer sans interface graphique, utiliser la commande ci-dessous. Sous Windows, remplacer `python3` par `py -3` si nécessaire.
+## Try 3.1 with sample games
 
-```sh
-python3 retroid_audit.py conseils --exemple --sortie ./resultats
-python3 retroid_audit.py conseils --source ./ROMs --sortie ./resultats --objectif equilibre
-python3 retroid_audit.py conseils --help
-```
+1. Download the **3.1 preview** above and extract the entire ZIP. On Windows x64, double-click **Start_Windows.bat**. It asks before downloading a private, checksum-verified Python runtime on first use. If you already have Python 3.10+ and Tk, run `python3 retroid_audit.py` or open **Lancer_Retroid.bat** on Windows.
+2. Select **English** or **Français** at the top right. Pick an output folder separate from your games.
+3. Choose **Settings → Demo → Open report**. Search for **XCZ**, open Mario Kart 8 Deluxe and follow **View original**. The eight sample records work offline without game files or a console.
+4. To scan real games, open **PC scan** and select a games folder. For the handheld, see the [USB setup](https://github.com/tmorel-eng/rp6-companion/blob/develop/comparaison-conversions/GUIDE.md#guided-usb-tests).
 
-## Que recommande l’outil ?
+## How it works
 
-| Situation | Résultat |
-|---|---|
-| Jeu original ou déjà converti | Même recherche de réglages par console et identifiant, avec des vérifications propres au format. |
-| Identifiant absent | Réglages initiaux et, si possible, éditions à confirmer dans l’émulateur. |
-| Profil disponible | Conseils par titre, provenance et limites de leur transposition sur Android. |
-| Problème en jeu | Historique local des essais, diagnostic Android facultatif par USB. |
-| Conversion effectuée par l’outil | Contrôle des données restaurées, nouvelle fiche et validation en jeu indépendante. |
+- **Settings for each edition.** The 3.1 catalog covers 214 IDs across 94 game and platform combinations. Sources distinguish emulator fixes, device-specific observations and suggested tests. The app leaves your emulator configuration under your control.
+- **Library on your computer.** Search the latest PC and USB inventories together. Each file keeps its own history. Filter by platform, emulator, status or source.
+- **Conversion checks.** Keep the original and your saves. Convert a copy, compare restored data, then test both versions in the same scene.
+- **USB diagnostics.** Preview supported launches and inspect Android exits, memory use and optional screen samples. Only a player can confirm gameplay, controls, sound, saving and reloading.
 
-Les objectifs **Équilibre**, **Autonomie** et **Qualité** guident les essais. Les réglages restent sous le contrôle du joueur. Aucun profil de l’émulateur n’est modifié en place. Conserver les originaux et des sauvegardes séparées. La bonne lecture d’un fichier ne garantit ni la fluidité ni la compatibilité en jeu.
+[Evidence and limits](https://github.com/tmorel-eng/rp6-companion/blob/develop/comparaison-conversions/SOURCES.md) · [Contributing](https://github.com/tmorel-eng/rp6-companion/blob/develop/comparaison-conversions/CONTRIBUTING.md) · [Windows build checks](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml)
 
-## Données et contributions
+## Privacy and project status
 
-Les mises à jour des sources sont facultatives. La recherche ciblée de profils Dolphin communique les identifiants concernés à GitHub. Les rapports peuvent contenir des chemins et des notes privées. Conserver ces fichiers en dehors du dépôt.
-
-Aucun jeu, BIOS, micrologiciel, fichier de licence, pilote ou exécutable tiers n’est fourni. Projet indépendant des fabricants et des équipes d’émulation. Aucune licence de redistribution du code n’a encore été choisie.
-
-Les tests emploient des données synthétiques. Exécuter `python3 -m unittest discover -v` depuis la racine. Deux tests d’intégration supplémentaires s’activent si les utilitaires de contrôle sont disponibles, comme indiqué dans [SOURCES.md](SOURCES.md).
+Scanning works offline. Optional Dolphin profile lookups send game IDs to GitHub. Keep reports, local paths and notes private. Use only your own authorized game copies. No games, BIOS images, firmware, drivers, keys or licenses are provided. This project is independent of the device manufacturer and emulator teams. The owner has yet to select a code license.
