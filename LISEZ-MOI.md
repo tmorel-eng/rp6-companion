@@ -2,6 +2,15 @@
 
 [English guide](GUIDE.md) · [Sources](SOURCES.md)
 
+## Créer le logiciel Windows sans attendre GitHub Actions
+
+1. Sur un PC Windows 10 ou 11 x64 à jour, [télécharger les sources 3.1](https://github.com/tmorel-eng/rp6-companion/archive/refs/heads/develop/comparaison-conversions.zip). Extraire le ZIP entier dans un dossier court et accessible en écriture, par exemple `C:\RP6`. Ne pas ouvrir les scripts directement dans le ZIP.
+2. Ouvrir **Construire_Windows.bat** puis saisir **O** et valider. La compilation nécessite Internet pour télécharger une copie privée de Python depuis Astral et les outils depuis PyPI. Le programme contrôle les empreintes des fichiers. Aucun droit administrateur ni Python préinstallé ne sont requis.
+3. Après les tests, le dossier **RP6-Companion** s’ouvre. Lancer **RP6-Companion.exe** et garder tout le contenu du dossier avec lui. Pour un autre PC, copier l’archive **RP6-Companion-3.1-dev-Windows-x64.zip** créée à côté du script, puis l’extraire sur ce PC. L’application fonctionne hors ligne. ADB et les convertisseurs restent facultatifs et séparés.
+4. Si le dossier de sortie ou le ZIP existe déjà, déplacer la copie précédente dans un autre dossier avant de recommencer. En cas d’échec, lire les dernières lignes de la fenêtre. Si PyPI est inaccessible, **Start_Windows.bat** permet d’essayer l’interface avec la seule copie privée de Python. **Create_Portable.bat** prépare une autre archive hors ligne qui se lance par script.
+
+L’exécutable local est non signé. En cas de blocage par Windows, conserver les protections actives et vérifier la source avant de poursuivre.
+
 ## Premier essai
 
 1. Décompresser entièrement l’archive de la **version 3.1** sur le PC. Choisir le mode de démarrage dans le tableau ci-dessous.
@@ -12,7 +21,7 @@
 | Situation | Démarrage |
 |---|---|
 | Windows x64, archive des sources | Ouvrir **Start_Windows.bat**. Au premier lancement, taper **O** pour télécharger une copie privée de Python avec Tk depuis Astral. Le script vérifie l’empreinte SHA-256 avant chaque extraction. L’archive reste sous `%LOCALAPPDATA%\RP6Companion` pour les prochains lancements hors ligne. Windows PowerShell 5.1 et tar.exe sont nécessaires. |
-| Windows x64, application autonome | Lorsque la [compilation Windows](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml) a réussi, se connecter à GitHub, récupérer **RP6-Companion-Windows-x64** dans les fichiers de la tâche et décompresser les deux archives. Ouvrir **RP6-Companion.exe** en gardant son dossier complet. |
+| Windows x64, application autonome | Utiliser **Construire_Windows.bat** comme indiqué ci-dessus, ou récupérer **RP6-Companion-3.1-dev-Windows-x64.zip** après une [compilation GitHub](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml) réussie. Se connecter à GitHub pour télécharger l’archive. Extraire le ZIP puis ouvrir **RP6-Companion.exe**. |
 | Python 3.10+ avec Tcl/Tk déjà installé | Sous Windows, ouvrir **Lancer_Retroid.bat**. Sous Linux ou macOS, lancer `python3 retroid_audit.py` dans le dossier décompressé. |
 
 Utiliser ses propres copies autorisées et conserver les originaux, leurs annexes et une sauvegarde séparée des progressions. L’atelier propose des réglages à appliquer dans l’émulateur. **Seule une partie sur la console permet de juger la jouabilité.**

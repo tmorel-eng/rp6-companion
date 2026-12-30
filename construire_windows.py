@@ -1,48 +1,121 @@
-"""Construire un dossier Windows autonome dans un environnement de compilation dédié."""
-from pathlib import Path
+"""Build the portable Windows app and test the exact distribution before publishing."""
+from __future__ import annotations
+
 import hashlib
+import os
+from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import zipfile
+
 import retroid_audit as r
 
-def build():
-    if sys.platform!="win32" or sys.maxsize<=2**32:
-        raise SystemExit("Une session Windows x64 est nécessaire.")
-    base=Path(__file__).resolve().parent
-    target=base/("RP6-Companion-"+r.VERSION+"-Windows-x64.zip")
-    # Une compilation interrompue ne remplace jamais une distribution existante.
-    if target.exists():
-        raise FileExistsError("Déplacer d’abord "+str(target))
-    with tempfile.TemporaryDirectory(prefix="RP6-") as work:
-        root=Path(work)
-        def run(*cmd):
-            subprocess.run(list(map(str,cmd)),check=True,cwd=base,timeout=600)
-        run(sys.executable,"-m","PyInstaller","--clean","--onedir","--windowed",
-            "--noupx","--name","RP6-Companion","--specpath",root,"--workpath",root/"build",
-            "--distpath",root/"dist","windows_portable.py")
-        app=root/"dist"/"RP6-Companion"
-        (app/"tools").mkdir()
-        for doc in ["README.md","GUIDE.md","WINDOWS.md","LISEZ-MOI.md","CONTRIBUTING.md","tools/UTILITAIRES.txt",*(p.name for p in base.glob("SOURCES*.md"))]:
-            shutil.copyfile(base/doc,app/doc)
-        bundle=root/"portable.zip"
-        with zipfile.ZipFile(bundle,"x",compression=zipfile.ZIP_DEFLATED) as z:
-            for f in sorted(app.rglob("*")):
-                if f.is_file(): z.write(f,f.relative_to(app.parent).as_posix())
-        with zipfile.ZipFile(bundle) as z:
-            if z.testzip(): raise RuntimeError("Archive invalide")
-            unpacked=root/"Archive extraite & vérifiée"
-            z.extractall(unpacked)
-        # Exécuter le paquet depuis un autre répertoire, sans les modules du projet.
-        result=root/"essai hors ligne"
-        subprocess.run([str(unpacked/"RP6-Companion"/"RP6-Companion.exe"),"--autotest",str(result)],
-                       cwd=root,check=True,timeout=90)
-        if (result/"succes.txt").read_text(encoding="utf8")!=r.VERSION:
-            raise RuntimeError("Échec du contrôle de la distribution")
-        with bundle.open("rb") as src,target.open("xb") as dst:
-            shutil.copyfileobj(src,dst)
-    print(hashlib.sha256(target.read_bytes()).hexdigest(),target.name)
+APP = "RP6-Companion"
+ZIP = f"{APP}-{r.VERSION}-Windows-x64.zip"
+BASE = Path(__file__).resolve().parent
 
-if __name__=="__main__": build()
+
+def _check_destination(base, unpack):
+    for name in ([ZIP, APP] if unpack else [ZIP]):
+        path = base / name
+        if os.path.lexists(path):
+            raise FileExistsError(f"Move the previous copy first / Déplacer la copie existante — {path}")
+
+
+def _environment(work):
+    env = {k: v for k, v in os.environ.items()
+           if not k.upper().startswith(("PIP_", "PYTHON", "PYINSTALLER_", "_PYI_"))}
+    env.update(PIP_CONFIG_FILE=os.devnull, PYTHONNOUSERSITE="1", PYTHONUTF8="1",
+               PYTHONDONTWRITEBYTECODE="1", PYINSTALLER_CONFIG_DIR=str(work / "cache"))
+    return env
+
+
+def _install_tools(stage, base, executable, run=subprocess.run):
+    # The source launcher extracts a private, checksum-verified interpreter for this run.
+    # Refuse to install anything into a system interpreter, user site or existing venv.
+    stage = stage.resolve(strict=True)
+    expected = stage / "python" / "python.exe"
+    if (Path(executable).resolve(strict=True) != expected or r.linked(expected.parent)
+            or r.linked(expected) or not expected.is_file()):
+        raise RuntimeError("Start_Windows.bat --build requires its own temporary Python runtime")
+    env = _environment(stage)
+    env.update(TEMP=str(stage), TMP=str(stage))
+    print("1/3  Verifying PyPI packages / Vérification des outils de compilation", flush=True)
+    run([str(expected), "-I", "-B", "-m", "pip", "--isolated", "--disable-pip-version-check",
+         "--no-input", "--no-cache-dir", "install", "--no-user", "--only-binary=:all:",
+         "--require-hashes", "--force-reinstall", "--no-compile", "--index-url",
+         "https://pypi.org/simple", "-r", str(base / "windows-build.txt")],
+        cwd=stage, env=env, check=True, timeout=360)
+    print("2/3  Checking the application / Vérification du programme", flush=True)
+    run([str(expected), "-I", "-B", "-X", "utf8", "-m", "unittest", "discover",
+         "-s", str(base), "-t", str(base), "-q"], cwd=stage, env=env, check=True, timeout=240)
+
+
+def local_build(stage):
+    if sys.platform != "win32" or sys.maxsize <= 2**32:
+        raise SystemExit("Windows x64 required / Windows x64 nécessaire")
+    _check_destination(BASE, True)
+    work = Path(stage).resolve(strict=True)
+    cache = Path(os.environ["LOCALAPPDATA"]).resolve() / "RP6Companion"
+    if work.parent != cache or len(work.name) != 32 or any(c not in "0123456789abcdef" for c in work.name):
+        raise ValueError("Invalid temporary build directory")
+    _install_tools(work, BASE, sys.executable)
+    print("3/3  Building and testing the EXE / Compilation et test de l’exécutable", flush=True)
+    build(unpack=True)
+
+
+def _package(base, root, unpack, run=subprocess.run):
+    env = _environment(root)
+    app = root / "dist" / APP
+    run([sys.executable, "-I", "-B", "-m", "PyInstaller", "--clean", "--onedir", "--windowed",
+         "--noupx", "--name", APP, "--specpath", str(root), "--workpath", str(root / "build"),
+         "--distpath", str(root / "dist"), "--paths", str(base), str(base / "windows_portable.py")],
+        cwd=base, env=env, check=True, timeout=600)
+    (app / "tools").mkdir()
+    for doc in ("README.md", "GUIDE.md", "WINDOWS.md", "LISEZ-MOI.md", "CONTRIBUTING.md",
+                "tools/UTILITAIRES.txt", "SOURCES.md", "SOURCES-USB.md", "SOURCES-TITRES.md",
+                "SOURCES-LANCEURS.md"):
+        shutil.copyfile(base / doc, app / doc)
+    bundle = root / "portable.zip"
+    with zipfile.ZipFile(bundle, "x", compression=zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(app.rglob("*")):
+            if f.is_file():
+                z.write(f, f.relative_to(app.parent).as_posix())
+    unpacked = root / "Essai & vérification"
+    with zipfile.ZipFile(bundle) as z:
+        if z.testzip():
+            raise RuntimeError("Invalid ZIP")
+        z.extractall(unpacked)
+    result = root / "offline test"
+    # The app must supply its own Tcl/Tk and not inherit the build runtime's paths.
+    for key in ("TK_LIBRARY", "TCL_LIBRARY", "TCLLIBPATH"):
+        env.pop(key, None)
+    run([str(unpacked / APP / (APP + ".exe")), "--autotest", str(result)],
+        cwd=unpacked, env=env, check=True, timeout=120)
+    import windows_offline
+    windows_offline.verify_reports(result)
+    # Both renames stay on the output volume. Windows rename never replaces a file.
+    _check_destination(base, unpack)
+    target = base / ZIP
+    bundle.rename(target)
+    if unpack:
+        (unpacked / APP).rename(base / APP)
+    with target.open("rb") as stream:
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+        print("SHA-256", digest.hexdigest(), target.name)
+
+
+def build(unpack=False):
+    if sys.platform != "win32" or sys.maxsize <= 2**32:
+        raise SystemExit("Windows x64 required / Windows x64 nécessaire")
+    _check_destination(BASE, unpack)
+    with tempfile.TemporaryDirectory(prefix=".rp6-", dir=BASE) as folder:
+        _package(BASE, Path(folder), unpack)
+
+
+if __name__ == "__main__":
+    build()

@@ -2,6 +2,17 @@
 
 Extract the entire project or offline ZIP to a short local path. Use a current 64-bit Windows 10 or 11 desktop with [tar.exe](https://learn.microsoft.com/en-us/windows/tar) and Windows PowerShell 5.1. No Python installation or administrator access is required.
 
+## Build the EXE without a GitHub runner
+
+1. Extract the entire 3.1 source ZIP to a writable folder such as `C:\RP6`. Keep the folder path short and avoid synchronized cloud placeholders.
+2. Double-click **Construire_Windows.bat**. Confirm with **Y** or **O**. This option needs Internet for the private Python download if uncached and for the [PyPI](https://pypi.org/) build tools. The launcher checks the Python archive and pip verifies the pinned SHA-256 of every wheel in [windows-build.txt](https://github.com/tmorel-eng/rp6-companion/blob/develop/comparaison-conversions/windows-build.txt). Only the extracted temporary runtime receives these packages. The verified Python archive stays in the user cache.
+3. The builder runs the test suite, packages the app with PyInstaller, extracts the ZIP and runs the packaged EXE on sample data. It requires the English and French HTML, JSON and CSV reports. The console prints the SHA-256 of the resulting archive. On success, Explorer opens the **RP6-Companion** folder.
+4. Launch **RP6-Companion.exe**. Keep its whole folder. To use it on a second Windows x64 PC offline, copy and extract **RP6-Companion-3.1-dev-Windows-x64.zip**. No separate Python or PyInstaller is needed there. Both ADB and external converters remain optional.
+
+For another build, move any existing output folder and ZIP first. If a download or hash check fails, keep verification enabled and check the connection, source and filenames. If only PyPI is unreachable, use the source launcher below. The local build is unsigned. Leave Windows protections enabled.
+
+## Run without building an EXE
+
 **Double-click `Start_Windows.bat`.** In a source checkout, the first run asks before downloading the pinned CPython archive from Astral. Declining cancels the launch. The verified archive stays in `%LOCALAPPDATA%\RP6Companion`. Each launch verifies the archive, extracts a temporary private runtime and tests Tk. The launcher removes its temporary directory on normal exit. A forced shutdown can leave a temporary directory behind.
 
 **The offline ZIP includes the original Python archive and its license notices.** Its launcher always uses the included archive. If it is missing or fails SHA-256 verification, extract a fresh trusted copy of the complete ZIP. The launcher never falls back to the Internet or another Python installation. No games, BIOS, keys, private reports, ADB or converters are bundled. Optional downloads inside the running app remain separate.

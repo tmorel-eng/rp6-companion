@@ -11,11 +11,15 @@ set "RP6_OFFLINE=0"
 if not "%~2"=="" goto :usage
 if /i "%~1"=="--self-test" set "RP6_MODE=test"
 if /i "%~1"=="--portable" set "RP6_MODE=export"
+if /i "%~1"=="--build" set "RP6_MODE=build"
 if not "%~1"=="" if "%RP6_MODE%"=="gui" goto :usage
 if not exist "%~dp0retroid_audit.py" goto :incomplete
 if not exist "%~dp0interface.py" goto :incomplete
 if not exist "%~dp0windows_offline.py" goto :incomplete
 if not exist "%~dp0windows_portable.py" goto :incomplete
+if "%RP6_MODE%"=="build" if "%RP6_OFFLINE%"=="1" goto :incomplete
+if "%RP6_MODE%"=="build" if not exist "%~dp0windows-build.txt" goto :incomplete
+if "%RP6_MODE%"=="build" if not exist "%~dp0construire_windows.py" goto :incomplete
 if /i not "%PROCESSOR_ARCHITECTURE%"=="AMD64" goto :unsupported
 if not exist "%SystemRoot%\System32\tar.exe" goto :unsupported
 if not exist "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" goto :unsupported
@@ -46,11 +50,17 @@ rem The command is split into quoted lines for readability in cmd.exe.
  "    $archive=[IO.Path]::Combine($local,$filename);" ^
  "    if(-not [IO.File]::Exists($archive) -or ([IO.File]::GetAttributes($local) -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid offline bundle / Archive hors ligne incomplete'} };" ^
  "  $download=$env:RP6_OFFLINE -ne '1' -and -not [IO.File]::Exists($archive);" ^
+ "  if($env:RP6_MODE -eq 'build'){" ^
+ "    if([IO.File]::Exists([IO.Path]::Combine($app,'OFFLINE.txt'))){throw 'Source ZIP required'};" ^
+ "    Write-Host (Get-Rp6Message 'Build the portable EXE with a private Python runtime from Astral and verified tools from PyPI.' 'Creer le logiciel autonome avec Python prive depuis Astral et les outils verifies de PyPI.');" ^
+ "    if($env:GITHUB_ACTIONS -ne 'true'){" ^
+ "      $ok=Read-Host (Get-Rp6Message 'Download and build locally? [y/N]' 'Telecharger et compiler sur ce PC ? [o/N]');" ^
+ "      if($ok -notin @('Y','YES','O','OUI')){exit 2} } };" ^
  "  if($download){" ^
  "    Write-Host (Get-Rp6Message 'This app needs a private copy of Python 3.12.16 with Tk.' 'Cette application utilise une copie privee de Python 3.12.16 avec Tk.');" ^
  "    Write-Host $url; Write-Host ('SHA-256  '+$pin); Write-Host $archive;" ^
  "    Write-Host (Get-Rp6Message 'The verified archive is kept for offline use.' 'L''archive verifiee sera conservee pour une utilisation hors ligne.');" ^
- "    if($env:RP6_MODE -ne 'test'){" ^
+ "    if($env:RP6_MODE -ne 'test' -and $env:RP6_MODE -ne 'build'){" ^
  "      $answer=Read-Host (Get-Rp6Message 'Download from Astral on GitHub? [y/N]' 'Telecharger depuis Astral sur GitHub ? [o/N]');" ^
  "      if($answer -notin @('Y','YES','O','OUI')){if($env:RP6_MODE -eq 'gui'){exit 0}; exit 2} } };" ^
  "  $dir=[IO.Directory]::CreateDirectory($cache);" ^
@@ -92,6 +102,8 @@ rem The command is split into quoted lines for readability in cmd.exe.
  "  if($LASTEXITCODE -ne 0){throw 'Python / Tcl / Tk'};" ^
  "  if($env:RP6_MODE -eq 'gui'){" ^
  "    & $py -I -B -S -c 'import sys; sys.path.insert(0,sys.argv[1]); import retroid_audit; retroid_audit.gui()' $app" ^
+ "  } elseif($env:RP6_MODE -eq 'build'){" ^
+ "    & $py -I -B -S -X utf8 -c 'import sys; sys.path.insert(0,sys.argv[1]); import construire_windows; construire_windows.local_build(sys.argv[2])' $app $stage" ^
  "  } else {" ^
  "    & $py -I -B -S -X utf8 -c 'import sys; sys.path.insert(0,sys.argv[1]); import windows_offline; windows_offline.main()' $app $archive $stage $env:RP6_MODE };" ^
  "  if($LASTEXITCODE -ne 0){throw 'RP6 Companion'};" ^
@@ -115,5 +127,5 @@ echo Utiliser Windows x64 a jour avec tar.exe et Windows PowerShell 5.1.
 if "%RP6_MODE%"=="gui" pause
 exit /b 1
 :usage
-echo Start_Windows.bat [--self-test ^| --portable]
+echo Start_Windows.bat [--self-test ^| --portable ^| --build]
 exit /b 2

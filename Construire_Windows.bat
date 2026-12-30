@@ -1,18 +1,20 @@
 @echo off
-setlocal
-cd /d "%~dp0"
-set "ENV=%TEMP%\rp6-build-%RANDOM%-%RANDOM%"
-if exist "%ENV%" exit /b 1
-py -3.12 -m venv "%ENV%" || goto :error
-"%ENV%\Scripts\python.exe" -m pip install --only-binary=:all: pyinstaller==6.22.3 || goto :error
-"%ENV%\Scripts\python.exe" -X utf8 -m unittest discover -q || goto :error
-"%ENV%\Scripts\python.exe" -X utf8 construire_windows.py || goto :error
-echo Portable archive created.
-echo Archive portable creee. Dossier temporaire de compilation : %ENV%
-pause
+setlocal EnableExtensions DisableDelayedExpansion
+pushd "%~dp0" || goto :invalid
+call ".\Start_Windows.bat" --build
+set "result=%errorlevel%"
+popd
+if not "%result%"=="0" goto :failed
+echo Ready. Open RP6-Companion.exe in the RP6-Companion folder.
+echo Pret. Ouvrir RP6-Companion.exe dans le dossier RP6-Companion.
+start "" "%SystemRoot%\explorer.exe" "%~dp0RP6-Companion"
 exit /b 0
-:error
-echo Build failed. Check Python 3.12 x64 with Tk and the messages above.
-echo Verification echouee. Installer Python 3.12 x64 avec Tcl/Tk sur le PC de compilation.
+:failed
+echo No existing copy was replaced. See the messages above.
+echo Aucune copie existante remplacee. Voir les messages ci-dessus.
+pause
+exit /b %result%
+:invalid
+echo Extract the entire project first. / Extraire tout le projet avant le lancement.
 pause
 exit /b 1

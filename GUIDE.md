@@ -6,7 +6,8 @@
 
 | Setup | How to start |
 |---|---|
-| Windows x64 portable build | If the [Windows build](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml) completed successfully, download the **RP6-Companion-Windows-x64** artifact while signed in. Extract both ZIP layers and keep the whole folder together. Open **RP6-Companion.exe**. No system Python is required. |
+| Windows x64, build the EXE locally | Double-click **Construire_Windows.bat** in the extracted source ZIP. Accept the downloads with **Y** or **O**. The builder tests the app and opens the **RP6-Companion** folder. Start **RP6-Companion.exe**. Keep its folder intact. [Local build guide](WINDOWS.md) |
+| Windows x64, completed GitHub build | When the [Windows build](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml) succeeds, sign in and download **RP6-Companion-3.1-dev-Windows-x64.zip**. Extract it and open **RP6-Companion.exe**. |
 | Windows x64 source ZIP, no Python installed | Extract the whole ZIP and open **Start_Windows.bat** on a current Windows system with Windows PowerShell 5.1 and tar.exe. Agree to the first download with **Y** or **O**. The script checks the SHA-256 from the [pinned Astral manifest](https://github.com/astral-sh/uv/blob/26bb5c78b06c26b55bf29f766eeb5ab703ad0f1d/crates/uv-python-managed/download-metadata.json#L82515-L82516). The archive stays in `%LOCALAPPDATA%\RP6Companion` for offline use. The temporary runtime is removed on normal exit. |
 | Source with Python installed | Use Python 3.10+ with Tcl/Tk. Run `python3 retroid_audit.py` from the extracted folder. On Windows use `py -3 retroid_audit.py` or **Lancer_Retroid.bat**. |
 
@@ -77,4 +78,4 @@ Use `--help` for options and `--lang en` or `--lang fr` to override the default.
 
 ## Development
 
-Run `python3 -m unittest discover -v` offline. See [validation](SOURCES.md) for two optional external checks. To build the Windows package from source, run **Construire_Windows.bat** on a Windows x64 build host with Python 3.12 and Tk. It creates a temporary virtual environment, installs PyInstaller, runs the test suite, packages the app and runs its offline smoke check before archiving it. The portable build does not bundle ADB or converters.
+Run `python3 -m unittest discover -v` offline. See [validation](SOURCES.md) for two optional external checks. The local EXE builder and the Windows workflow share the pinned wheels in `windows-build.txt` and the packaging tests in `construire_windows.py`. The portable build does not bundle ADB or converters.

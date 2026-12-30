@@ -3,6 +3,10 @@ on:
   push:
     branches: [develop/comparaison-conversions, main]
   workflow_dispatch:
+# Keep just the newest build for each preview branch.
+concurrency:
+  group: rp6-packaging-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/develop/comparaison-conversions' }}
 permissions:
   contents: read
 env:
@@ -37,7 +41,7 @@ jobs:
           done
   portable:
     name: Windows x64 executable
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -48,11 +52,13 @@ jobs:
           python-version: '3.12'
           architecture: x64
       - run: python -m unittest discover -v
-      - run: 'python -m pip install --only-binary=:all: pyinstaller==6.22.3'
+      - name: Install verified build wheels
+        run: |
+          python -I -m pip --isolated install --only-binary=:all: --require-hashes -r windows-build.txt
       - run: python construire_windows.py
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: RP6-Companion-Windows-x64
+          archive: false
           path: RP6-Companion-*-Windows-x64.zip
           if-no-files-found: error
           retention-days: 14
@@ -76,13 +82,18 @@ jobs:
           Set-Location -LiteralPath (Join-Path $dest 'RP6-Companion')
           cmd /d /c Start_Windows.bat --self-test
           if ($LASTEXITCODE -ne 0) { throw 'Offline self-test failed' }
-          Rename-Item -Path 'runtime/*.tar.gz' -NewName 'missing.fixture'
+          Get-Item -Path 'runtime/*.tar.gz' | Rename-Item -NewName 'missing.fixture'
           cmd /d /c Start_Windows.bat --self-test
           if ($LASTEXITCODE -eq 0) { throw 'The offline launcher accepted a missing runtime' }
           exit 0
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: RP6-Companion-Offline-Windows-x64
+          archive: false
           path: RP6-Companion-*-Offline-Windows-x64.zip
           if-no-files-found: error
           retention-days: 14
+      - name: Test the independent local EXE builder
+        run: |
+          cmd /d /c Start_Windows.bat --build
+          if ($LASTEXITCODE -ne 0) { throw 'Local EXE build failed' }
+          if (-not (Test-Path -LiteralPath 'RP6-Companion/RP6-Companion.exe')) { throw 'EXE missing' }
