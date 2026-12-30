@@ -190,9 +190,17 @@ def symptoms(d,system):
     if d.get("processus_rendu_perdu") or d.get("retour_menu_possible") or re.search("noire possible|image fixe|processus disparu",str(d.get("bilan","")),re.I):
         return [rec("Comportement à reproduire","Comparer avec un lancement manuel",
             "Contrôler le retour éventuel au menu et distinguer écran de chargement, compilation et blocage. Une image fixe seule ne suffit pas.","","Observation USB","Vérifier")]
+    if d.get("etat_observation") in {"non_concluant","interrompu"}:
+        if d.get("lancement_accepte") is False:
+            return [rec("Lancement USB","Vérifier le dossier autorisé",
+                "Ouvrir ce jeu dans l’émulateur puis vérifier son dossier et le paquet Android avant de relancer la série.",ANDROID,"Diagnostic USB","Vérifier")]
+        return [rec("Observation incomplète","Refaire un essai manuel",
+            "Confirmer le jeu au premier plan, la connexion USB et la durée du test.",ANDROID,"Diagnostic USB","Vérifier")]
     return []
 
-def personalise(g,history):
+def personalise(g,history,lang="fr"):
+    import i18n
+    tr=lambda s:i18n.text(s,lang)
     g["history"]=[]
     status="À tester"
     advice=[]
@@ -209,10 +217,12 @@ def personalise(g,history):
         try: day=datetime.fromtimestamp(stamp/1e9).strftime("%d/%m/%Y %H:%M")
         except (ValueError,OSError,OverflowError): day="Date inconnue"
         if k=="manuel":
-            text=" · ".join(str(data.get(i,"")) for i in ("status","version","notes"))
+            text=" · ".join([tr(str(data.get("status",""))),str(data.get("version","")),str(data.get("notes",""))])
         else:
-            text=f'USB · {data.get("essai","")} · {data.get("version") or "version inconnue"} · {data.get("bilan","")}'
-            if data.get("ram_disponible_min_mio") is not None: text+=f' · RAM min. disponible {data["ram_disponible_min_mio"]} Mio'
+            text=f'USB · {data.get("essai","")} · {data.get("version") or tr("version inconnue")} · {tr(str(data.get("bilan","")))}'
+            if data.get("ram_disponible_min_mio") is not None: text+=f' · {tr("RAM min. disponible")} {data["ram_disponible_min_mio"]} {tr("Mio")}'
+            if data.get("pss_premier_plan_max_mio") is not None:
+                text+=f' · {tr("PSS max.")} {data["pss_premier_plan_max_mio"]} {tr("Mio")}'
             if newest:
                 advice=symptoms(data,g["system"])
                 if advice: status="Incident" if any(x in (data.get("codes_sortie_android") or []) for x in (3,4,5,6)) else "À revoir"
@@ -223,11 +233,11 @@ def personalise(g,history):
     if g["kind"]=="conflit": g["status"]="À identifier"
     if g["kind"]=="complément": g["status"]="Complément"
 
-def advise(r,raw,out,mode="Équilibre",say=print,stop=lambda:False,ppsspp="",dolphin=""):
+def advise(r,raw,out,mode="Équilibre",say=print,stop=lambda:False,ppsspp="",dolphin="",lang="fr"):
     if mode not in STRATEGIES: raise ValueError("Objectif inconnu")
     history=records(out)
     games=[dict(game,notes=list(game["notes"])) for game in raw]
-    for g in games: personalise(g,history.get(g["game_key"],[]))
+    for g in games: personalise(g,history.get(g["game_key"],[]),lang)
     cache=bases.Cache(out,games,say,ppsspp,dolphin)
     for g in games:
         check_stop(stop)
@@ -251,12 +261,15 @@ def advise(r,raw,out,mode="Équilibre",say=print,stop=lambda:False,ppsspp="",dol
             if system=="psp": exact=ppsspp_data.lookup(code,cache.psp)
             elif system in {"wii","gc"}: exact=dolphin_data.lookup(code,g["revision"],cache.dolphin)
             elif system in {"ps1","ps2"}: exact=sony_rows(system,catalog)
-            else: exact=titres.lookup(system,code)
+            exact.extend(titres.lookup(system,code))
             if recommendations and system=="ps3" and "mémoire" in recommendations[0]["value"]:
                 exact=[x for x in exact if "LLVM" not in x["setting"]]
             recommendations.extend(exact)
             recommendations.extend(format_tips(g))
-            recommendations.extend(defaults(g,mode,catalog.get("flags",set())))
+            initial=defaults(g,mode,catalog.get("flags",set()))
+            if system=="switch" and code=="0100D2F00D5C0000":
+                initial=initial[1:]  # Switch Sports requires motion controls.
+            recommendations.extend(initial)
             if system in {"wii","gc","ps2","psp","3ds","wiiu","switch","ps3"}:
                 instruction={"Qualité":"Monter d’un seul palier après une partie stable, puis comparer la netteté et les ralentissements.",
                     "Autonomie":"Comparer le mode normal sur la même scène, sans surplus de résolution. Garder la cadence du jeu si le mode normal ralentit.",
@@ -272,22 +285,25 @@ def advise(r,raw,out,mode="Équilibre",say=print,stop=lambda:False,ppsspp="",dol
         if not exact and not g["kind"]: g["notes"].append("Aucun conseil spécifique confirmé dans les bases chargées. Points de départ à tester.")
     return games,cache.ref
 
-def save(r,out,games,refs,say=print,demo=False):
-    import rapport
+def save(r,out,games,refs,say=print,demo=False,lang="fr"):
+    import rapport, i18n
+    tr=lambda s:i18n.text(s,lang)
+    games=i18n.localized(games,lang)
     out.mkdir(parents=True,exist_ok=True)
     now=datetime.now()
     tag=("exemple-" if demo else "conseils-")+now.strftime("%Y%m%d-%H%M%S")+"-"+uuid.uuid4().hex[:6]
     html,flat,detail=(out/(tag+suffix) for suffix in (".html",".csv",".json"))
     generated=now.strftime("%d/%m/%Y à %H:%M")
-    if demo: generated="DÉMONSTRATION • Données fictives • "+generated
-    with html.open("x",encoding="utf8") as f: f.write(rapport.render(games,refs,generated))
+    if lang=="en": generated=now.strftime("%Y-%m-%d %H:%M")
+    if demo: generated=tr("DÉMONSTRATION • Données fictives")+" • "+generated
+    with html.open("x",encoding="utf8") as f: f.write(rapport.render(games,refs,generated,lang))
     with flat.open("x",encoding="utf-8-sig",newline="") as f:
         writer=csv.writer(f,delimiter=";")
-        writer.writerow(["Titre","Console","Identifiant","Origine ID","Émulateur","Format","État","Chemin","Option","Action","Valeur","Pourquoi","Portée","Référence"])
+        writer.writerow([tr(label) for label in ["Titre","Console","Identifiant","Origine ID","Émulateur","Format","État","Chemin","Option","Action","Valeur","Pourquoi","Portée","Référence","Source"]])
         for g in games:
             for a in g["recommendations"]:
                 row=[g[k] for k in ("title","console","gid","identity","emu","format","status","path")]+[a[k] for k in ("setting","action","value","reason","confidence","source")]
-                writer.writerow([r.csvsafe(x) for x in row])
+                writer.writerow([r.csvsafe(x) for x in row+[g.get("origin","")]])
     with detail.open("x",encoding="utf-8") as f:
         json.dump(dict(version=r.VERSION,date=generated,refs=refs,games=games),f,indent=2,ensure_ascii=False)
     say(f"{len(games)} fiches • {sum(g['specific'] for g in games)} avec conseil spécifique • {html}")

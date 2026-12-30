@@ -11,36 +11,51 @@ from tkinter import ttk, filedialog, messagebox
 from tkinter.scrolledtext import ScrolledText
 
 import atelier
+import collection_rp6
+import usb_series
+import i18n
 import bases
 import conseils
 import bibliotheque as lib
 import diagnostic_usb as usb
 
 def show(r):
+    lang=i18n.system_language()
+    def tr(s): return i18n.text(str(s),lang)
     win=tk.Tk()
-    win.title("Retroid Pocket 6   •   Atelier de jeux   /   "+r.VERSION)
+    static=[]
+    tabs=[]
+    headings=[]
+    def register(widget,text):
+        static.append((widget,text))
+        widget.configure(text=tr(text))
+        return widget
+    win.title("RP6 Companion   /   "+r.VERSION)
     win.geometry(f"{min(1050,win.winfo_screenwidth()-24)}x{min(740,win.winfo_screenheight()-70)}")
     win.minsize(800,580)
     style=ttk.Style(win)
     if "clam" in style.theme_names(): style.theme_use("clam")
     style.configure(".",font=("Segoe UI",10))
     style.configure("Treeview",rowheight=24)
-    style.configure("TNotebook.Tab",padding=(10,6))
+    style.configure("TNotebook.Tab",padding=(6,6))
     style.configure("TButton",padding=(9,4))
     style.configure("Accent.TButton",background="#00695c",foreground="white")
     style.map("Accent.TButton",background=[("active","#005346")])
     top=tk.Frame(win,bg="#122643",pady=8,padx=12)
     top.pack(fill="x")
     tk.Label(top,text="RETROID   /   POCKET 6",fg="#72e0cb",bg="#122643",font=("Segoe UI",12,"bold")).pack(side="left")
-    tk.Label(top,text="8 Go     •     Outils locaux     •     v"+r.VERSION,fg="white",bg="#122643").pack(side="right")
+    lang_choice=tk.StringVar(value={"fr":"Français","en":"English"}[lang])
+    language=ttk.Combobox(top,textvariable=lang_choice,values=["English","Français"],state="readonly",width=10)
+    language.pack(side="right",padx=(10,0))
+    tk.Label(top,text="8 GB     •     RP6 Companion     •     v"+r.VERSION,fg="white",bg="#122643").pack(side="right")
     main=ttk.Frame(win,padding=(10,5))
     main.pack(fill="both",expand=True)
-    state=tk.StringVar(value="Prêt")
+    state=tk.StringVar(value=tr("Prêt"))
     cancel=threading.Event()
     work=queue.Queue()
     busy=False
     def say(s):
-        work.put(("line",str(s)))
+        work.put(("line",tr(s)))
     def pump():
         nonlocal busy
         for _ in range(120):
@@ -53,12 +68,12 @@ def show(r):
                 journal.configure(state="disabled")
             elif kind=="end":
                 busy=False
-                state.set("Prêt")
+                state.set(tr("Prêt"))
                 bar.stop()
             elif kind=="call":
                 try: v()
                 except Exception as exc: say("Erreur d'affichage — "+str(exc))
-            elif kind=="error": messagebox.showerror("Opération non terminée",v)
+            elif kind=="error": messagebox.showerror(tr("Opération non terminée"),tr(v))
         win.after(90,pump)
     def run(label,fn,done=None):
         nonlocal busy
@@ -67,7 +82,7 @@ def show(r):
             return
         busy=True
         cancel.clear()
-        state.set(label)
+        state.set(tr(label))
         bar.start(12)
         def worker():
             try:
@@ -75,14 +90,14 @@ def show(r):
                 if done: work.put(("call",lambda: done(result)))
             except InterruptedError: say("Arrêt demandé.")
             except Exception as exc:
-                say("Erreur — "+str(exc))
+                say(tr("Erreur — ")+tr(exc))
                 work.put(("error",str(exc)))
             finally: work.put(("end",None))
         threading.Thread(target=worker,daemon=True).start()
     def safe(fn):
         def wrapped():
             try: fn()
-            except Exception as exc: messagebox.showerror("À vérifier",str(exc))
+            except Exception as exc: messagebox.showerror(tr("À vérifier"),tr(exc))
         return wrapped
     def line(parent):
         f=ttk.Frame(parent)
@@ -90,12 +105,13 @@ def show(r):
         return f
     def btn(parent,text,fn,accent=False):
         b=ttk.Button(parent,text=text,command=safe(fn),style="Accent.TButton" if accent else "TButton")
+        register(b,text)
         b.pack(side="left",padx=(0,6))
         return b
     def label(parent,text,width=None):
-        ttk.Label(parent,text=text,width=width if width else -1).pack(side="left",padx=(0,6))
+        register(ttk.Label(parent,width=width if width else -1),text).pack(side="left",padx=(0,6))
     def hint(parent,text):
-        ttk.Label(parent,text=text,foreground="#344d63",wraplength=760).pack(anchor="w",pady=(3,5))
+        register(ttk.Label(parent,foreground="#344d63",wraplength=760),text).pack(anchor="w",pady=(3,5))
     def entry(parent,var,caption="",width=0):
         if caption: label(parent,caption)
         e=ttk.Entry(parent,textvariable=var,width=width or 32)
@@ -109,13 +125,14 @@ def show(r):
             if path: var.set(path)
         btn(f,"Parcourir",choose)
     def check(f,text,var):
-        ttk.Checkbutton(f,text=text,variable=var).pack(side="left",padx=(0,12))
+        register(ttk.Checkbutton(f,variable=var),text).pack(side="left",padx=(0,12))
     def grid(parent,cols):
         frame=ttk.Frame(parent)
         frame.pack(fill="both",expand=True,pady=4)
         tree=ttk.Treeview(frame,columns=[c[0] for c in cols],show="headings",height=5,selectmode="browse")
         for i,(name,width) in enumerate(cols):
-            tree.heading(name,text=name)
+            headings.append((tree,name))
+            tree.heading(name,text=tr(name))
             tree.column(name,width=width,stretch=(i==len(cols)-1),minwidth=55)
         scroll=ttk.Scrollbar(frame,orient="vertical",command=tree.yview)
         scroll.pack(side="right",fill="y")
@@ -139,7 +156,7 @@ def show(r):
     foot.pack_configure(side="bottom")
     btn(foot,"Arrêter",lambda: cancel.set())
     btn(foot,"Ouvrir les résultats",lambda: openpath(dest()))
-    btn(foot,"Mode d’emploi",lambda: openpath(r.BASE/"LISEZ-MOI.md"))
+    btn(foot,"Mode d’emploi",lambda: openpath(r.BASE/("LISEZ-MOI.md" if lang=="fr" else "README.md")))
     ttk.Label(foot,textvariable=state).pack(side="left",padx=8)
     bar=ttk.Progressbar(foot,mode="indeterminate",length=110)
     bar.pack(side="right")
@@ -149,7 +166,8 @@ def show(r):
     book.pack(fill="both",expand=True)
     def tab(text):
         f=ttk.Frame(book,padding=8)
-        book.add(f,text=text)
+        book.add(f,text=tr(text))
+        tabs.append((f,text))
         return f
     pc=tab("Audit PC")
     advisor=tab("Conseils")
@@ -170,20 +188,22 @@ def show(r):
     scanned=[]
     report_path=None
     simulated=False
-    objective=tk.StringVar(value="Équilibre")
+    objective=tk.StringVar(value=tr("Équilibre"))
     psp_data=tk.StringVar()
     gc_data=tk.StringVar()
     linked_key=tk.StringVar()
     linked_name=tk.StringVar()
     term=tk.StringVar()
-    def opts(): return (objective.get(),psp_data.get(),gc_data.get())
+    def source_label(value,choices):
+        return next((s for s in choices if value in (s,i18n.text(s,"en"))),choices[0])
+    def opts(): return (source_label(objective.get(),conseils.STRATEGIES),psp_data.get(),gc_data.get())
     def make(dataset,out,options,demo=False):
-        return atelier.build(r,dataset,out,say,cancel.is_set,*options,demo)
+        return atelier.build(r,dataset,out,say,cancel.is_set,*options,demo,lang)
     def refresh_cards(*args):
         cardview.delete(*cardview.get_children())
         for i,g in enumerate(cards):
-            if term.get().casefold() not in " ".join((g["title"],g["console"],g["gid"],g["format"],g["status"],g["emu"])).casefold(): continue
-            cardview.insert("","end",iid=str(i),values=(g["console"],g["format"],g["title"],g["gid"],g["status"],g["recommendations"][0]["value"]))
+            if term.get().casefold() not in " ".join((g["title"],g["console"],g["gid"],g["format"],tr(g["status"]),g["emu"],g.get("origin",""))).casefold(): continue
+            cardview.insert("","end",iid=str(i),values=(tr(g["console"]),g["format"],g["title"],g["gid"],tr(g["status"]),g.get("origin",""),tr(g["recommendations"][0]["value"])))
     def setcards(bundle,jump=False,demo=False):
         nonlocal report_path,simulated
         data,games,report_path=bundle
@@ -217,13 +237,13 @@ def show(r):
         transfer.set(False)
         pkg.set({"ps3":"aenu.aps3e"}.get(g["system"],""))
         book.select(test)
-        say("Choisir le paquet Android de "+g["emu"]+" et lancer ce jeu. Le rapport se rattache à la fiche sélectionnée.")
+        say(tr("Choisir le paquet Android de ")+g["emu"]+tr(" et lancer ce jeu. Le rapport se rattache à la fiche sélectionnée."))
     def note_card():
         if simulated: raise ValueError("Lancer d’abord un audit réel.")
         if busy: return
         g=selected()
         dialog=tk.Toplevel(win)
-        dialog.title("Retour de test • "+g["title"])
+        dialog.title(tr("Retour de test")+" • "+g["title"])
         dialog.transient(win)
         dialog.grab_set()
         form=ttk.Frame(dialog,padding=15)
@@ -231,23 +251,23 @@ def show(r):
         hint(form,g["path"]+"  •  "+g["identity"])
         version=tk.StringVar()
         code=tk.StringVar(value=g["gid"])
-        status=tk.StringVar(value="À tester")
+        status=tk.StringVar(value=tr("À tester"))
         entry(line(form),code,"ID confirmé (facultatif)")
         entry(line(form),version,"Version de l’émulateur")
         row=line(form)
         label(row,"Résultat")
-        ttk.Combobox(row,textvariable=status,values=conseils.STATUSES,state="readonly").pack(side="left")
+        ttk.Combobox(row,textvariable=status,values=[tr(x) for x in conseils.STATUSES],state="readonly").pack(side="left")
         hint(form,"Noter la version, le pilote, les options changées et le résultat. Valider seulement après une partie, un test des commandes, du son et de la sauvegarde.")
         content=ScrolledText(form,width=65,height=5,wrap="word")
         content.pack(fill="both",expand=True)
         def save():
             if busy: return
-            conseils.observation(dest(),g,status.get(),content.get("1.0","end").strip(),code.get().strip(),version.get().strip())
+            conseils.observation(dest(),g,source_label(status.get(),conseils.STATUSES),content.get("1.0","end").strip(),code.get().strip(),version.get().strip())
             dialog.destroy()
             rebuild()
         btn(line(form),"Enregistrer",save,True)
     def import_report():
-        path=filedialog.askopenfilename(filetypes=[("Audit JSON ou catalogue CSV","*.json *.csv")])
+        path=filedialog.askopenfilename(filetypes=[(tr("Audit JSON ou catalogue CSV"),"*.json *.csv")])
         if not path: return
         out,options=dest(),opts()
         run("Import local",lambda:make(atelier.from_report(r,Path(path),cancel.is_set),out,options),lambda value:setcards(value,True))
@@ -256,7 +276,8 @@ def show(r):
         run("Exemple",lambda:make(atelier.example(),out,options,True),lambda value:setcards(value,True,True))
     row=line(advisor)
     btn(row,"Ouvrir le rapport",report,True)
-    ttk.Combobox(row,textvariable=objective,values=conseils.STRATEGIES,state="readonly",width=11).pack(side="left",padx=(0,5))
+    objectives=ttk.Combobox(row,textvariable=objective,values=[tr(x) for x in conseils.STRATEGIES],state="readonly",width=11)
+    objectives.pack(side="left",padx=(0,5))
     btn(row,"Recalculer",rebuild)
     btn(row,"Importer un rapport",import_report)
     btn(row,"Démonstration",demo)
@@ -266,9 +287,9 @@ def show(r):
     btn(row,"Noter un essai",note_card)
     btn(row,"Diagnostic lié",observe_card)
     btn(row,"Profil",lambda:preset(selected()["title"],selected()["console"],selected()["path"],selected()["gid"]))
-    cardview=grid(advisor,[("Console",77),("Format",74),("Titre",199),("Identifiant",153),("État",130),("Première piste",430)])
+    cardview=grid(advisor,[("Console",77),("Format",74),("Titre",199),("Identifiant",153),("État",130),("Source",60),("Première piste",430)])
     term.trace_add("write",refresh_cards)
-    cardview.bind("<<TreeviewSelect>>",lambda event:say(selected()["path"]+" • "+selected()["recommendations"][0]["reason"]) if cardview.selection() else None)
+    cardview.bind("<<TreeviewSelect>>",lambda event:say(selected()["path"]+" • "+tr(selected()["recommendations"][0]["reason"])) if cardview.selection() else None)
     def open_game(event):
         import webbrowser
         item=cardview.identify_row(event.y)
@@ -284,7 +305,7 @@ def show(r):
                  "communaute":"Demander les rapports publics du modèle Retroid Pocket 6 à EmuReady ? Aucun titre, réglage ou résultat personnel ne sera envoyé."}[mode]
         if mode=="dolphin" and not any(g["system"] in {"gc","wii"} and g["gid"] for g in data):
             raise ValueError("Aucun identifiant GameCube ou Wii dans l’audit actif.")
-        if not messagebox.askyesno("Connexion Internet facultative",message,default="no"): return
+        if not messagebox.askyesno(tr("Connexion Internet facultative"),tr(message),default="no"): return
         old=list(originals)
         sim=simulated
         def do():
@@ -308,19 +329,19 @@ def show(r):
     hint(pc,"Les conversions Nintendo sont facultatives. Valide chaque format sur la Retroid avant de lancer un lot.")
     jobs=[]
     last=None
-    filter_var=tk.StringVar(value="Tous")
+    filter_var=tk.StringVar(value=tr("Tous"))
     search=tk.StringVar()
     def scan_args():
         if not source.get().strip(): raise ValueError("Choisir un dossier de jeux sur le PC.")
         out=dest()
         return (Path(source.get()).expanduser().resolve(),out,*[v.get() for v in flags])
     def matches():
-        return [(i,e) for i,e in enumerate(jobs) if (filter_var.get()=="Tous" or e.method==filter_var.get())
+        return [(i,e) for i,e in enumerate(jobs) if (filter_var.get()==tr("Tous") or e.method==filter_var.get())
                 and search.get().casefold() in e.path.casefold()]
     def refresh(*a):
         table.delete(*table.get_children())
         for i,e in matches():
-            table.insert("","end",iid=str(i),values=(r.NAMES.get(e.system,e.system),e.method or "—",e.status,r.gib(e.effective()),e.path))
+            table.insert("","end",iid=str(i),values=(r.NAMES.get(e.system,e.system),e.method or "—",tr(e.status),r.gib(e.effective()),e.path))
     def audit():
         args=scan_args()
         options=opts()
@@ -330,24 +351,24 @@ def show(r):
             if cancel.is_set(): raise InterruptedError()
             _,csv=r.save_reports(out,root,entries,warnings)
             r.print_summary(r.summarize(entries),say)
-            say(f"Rapport — {csv}   •   {len(warnings)} avertissement(s)")
+            say(tr("Rapport — ")+f"{csv}   •   {len(warnings)} "+tr("avertissement(s)"))
             info=atelier.ids.entries(r,entries,root,out,cancel.is_set)
-            return [e for e in entries if e.status not in {"interne","piste","annexe"}],make(info,out,options)
+            return [e for e in entries if e.status not in {"interne","piste","annexe"}],make(collection_rp6.save(r,out,"PC",info),out,options)
         def done(data):
             nonlocal last
             last=args
             jobs[:]=data[0]
             scanned[:]=data[1][0]
             setcards(data[1])
-            filters.configure(values=["Tous"]+sorted({e.method for e in jobs if e.method}))
-            filter_var.set("Tous")
+            filters.configure(values=[tr("Tous")]+sorted({e.method for e in jobs if e.method}))
+            filter_var.set(tr("Tous"))
             search.set("")
             refresh()
         run("Audit",do,done)
     row=line(pc)
     btn(row,"Auditer",audit,True)
     btn(row,"Rapport de réglages",report)
-    filters=ttk.Combobox(row,textvariable=filter_var,values=["Tous"],state="readonly",width=10)
+    filters=ttk.Combobox(row,textvariable=filter_var,values=[tr("Tous")],state="readonly",width=10)
     filters.pack(side="left",padx=5)
     filters.bind("<<ComboboxSelected>>",refresh)
     entry(row,search,"Recherche")
@@ -361,17 +382,17 @@ def show(r):
         root,out=last[:2]
         selection=[e for _,e in matches() if e.method] if batch else [picked()]
         if not selection or not selection[0].method: raise ValueError("Aucune conversion active pour cette sélection. Voir le rapport.")
-        prompt=f"{len(selection)} conversion(s) vers {out / 'convertis'}.\nLes sources restent en place."
+        prompt=f"{len(selection)} "+tr("conversion(s) vers")+f" {out / 'convertis'}.\n"+tr("Les sources restent en place.")
         if batch and any(e.method in r.nt.NINTENDO or e.method=="ps2dvd" for e in selection):
-            prompt+="\n\nAs-tu testé chaque format du lot sur la Retroid, avec les mises à jour et sauvegardes ?"
-        if not messagebox.askyesno("Confirmer",prompt,default="no"): return
+            prompt+="\n\n"+tr("As-tu testé chaque format du lot sur la Retroid, avec les mises à jour et sauvegardes ?")
+        if not messagebox.askyesno(tr("Confirmer"),prompt,default="no"): return
         paths=toolset()
         options=opts()
         prior=list(scanned)
         def process():
             rows=r.execute(root,out,selection,paths,cancel.is_set,say)
             new=atelier.export_after(r,out,prior,rows,say)
-            return rows,None if cancel.is_set() else make(new,out,options)
+            return rows,None if cancel.is_set() else make(collection_rp6.save(r,out,"PC",new),out,options)
         def done(result):
             rows,bundle=result
             if bundle:
@@ -403,9 +424,9 @@ def show(r):
     hint(prof,"Notes de réglage, version de l’émulateur et résultat de l’essai. L’application du profil se fait dans l’émulateur.")
     row=line(prof)
     def saveprofile():
-        say("Profil enregistré — "+str(lib.profile(r,dest(),titles.get(),serial.get().strip(),emu.get(),notes.get("1.0","end").strip(),assoc.get(),native.get(),trial.get())))
+        say(tr("Profil enregistré — ")+str(lib.profile(r,dest(),titles.get(),serial.get().strip(),emu.get(),notes.get("1.0","end").strip(),assoc.get(),native.get(),trial.get())))
     btn(row,"Sauvegarder le profil",saveprofile,True)
-    btn(row,"Créer le raccourci PS3",lambda: say("Raccourci — "+str(lib.shortcut(r,dest(),titles.get(),serial.get().strip()))))
+    btn(row,"Créer le raccourci PS3",lambda: say(tr("Raccourci — ")+str(lib.shortcut(r,dest(),titles.get(),serial.get().strip()))))
     btn(row,"Voir les profils",lambda: openpath(dest()/"profils"))
     notes=ScrolledText(prof,height=4,wrap="word",font=("Segoe UI",10))
     notes.pack(fill="both",expand=True)
@@ -426,6 +447,7 @@ def show(r):
     folders=tk.StringVar(value="/sdcard/ROMs")
     query=tk.StringVar()
     records=[]
+    active_inventory=None
     hint(cat,"Vue des fichiers de jeux accessibles sur la console. Sépare les dossiers par un point-virgule. Les installations privées peuvent manquer. Pour jouer sur la Retroid, utilise ES-DE.")
     row=line(cat)
     entry(row,folders,"Dossiers Android")
@@ -433,14 +455,20 @@ def show(r):
         dev,path,out=device(),folders.get(),dest()
         options=opts()
         def do():
-            data=lib.catalog(r,dev,path,out,cancel.is_set,say)
-            return data,make(atelier.from_usb(r,data),out,options)
+            live=usb_series.inventory(r,dev,path,out,cancel.is_set,say)
+            return live,make(live.games,out,options)
         def done(data):
-            records[:]=data[0]
+            nonlocal active_inventory
+            active_inventory=(data[0],out,path,dev.adb)
+            records[:]=data[0].rows
             setcards(data[1])
             showcat()
         run("Bibliothèque",do,done)
+    def library():
+        out,choices=dest(),opts()
+        run("Bibliothèque",lambda:make(collection_rp6.load(r,out),out,choices),lambda result:setcards(result,True))
     btn(row,"Lire par USB",loadcat,True)
+    btn(row,"Réunir PC + USB",library)
     row=line(cat)
     entry(row,query,"Filtrer les jeux")
     def catprofile():
@@ -448,13 +476,60 @@ def show(r):
         name,system,_,_,path=records[int(listing.selection()[0])]
         preset(name,system,path)
     btn(row,"Préparer un profil",catprofile)
+    seconds=tk.StringVar(value="60")
+    resume=tk.BooleanVar(value=True)
+    row=line(cat)
+    entry(row,seconds,"Secondes par jeu",5)
+    check(row,"Reprendre la série",resume)
+    def preview():
+        if busy: return
+        if not active_inventory or active_inventory[1:]!=(dest(),folders.get(),device().adb):
+            raise ValueError("Relire la bibliothèque USB.")
+        selected_ids=[int(x) for x in listing.selection()]
+        if not selected_ids: raise ValueError("Sélectionner un ou plusieurs jeux.")
+        live,out=active_inventory[:2]
+        sec,screen,skip=int(seconds.get()),bool(visual.get()),resume.get()
+        preference=pkg.get().strip()
+        def prepare():
+            return usb_series.plan(live,selected_ids,out,sec,screen,skip,preference,cancel.is_set)
+        def display(plan):
+            total=sum(not x.reason for x in plan)
+            dialog=tk.Toplevel(win)
+            dialog.title(tr("Aperçu des essais USB"))
+            dialog.transient(win)
+            dialog.grab_set()
+            form=ttk.Frame(dialog,padding=10)
+            form.pack(fill="both",expand=True)
+            hint(form,tr("Lancements prévus")+f" · {total}/{len(plan)} · {sec} s · "+tr("Images en mémoire" if screen else "Sans capture"))
+            hint(form,"Confirme les éditions et les dossiers autorisés dans chaque émulateur. Ferme chaque jeu normalement pour passer au suivant. Aucun arrêt forcé.")
+            listing2=grid(form,[("Jeu",205),("Dossier",168),("Paquet ou motif d’exclusion",344)])
+            for request in plan:
+                game=live.games[request.index]
+                listing2.insert("","end",values=(game["title"],request.root,request.package or tr(request.reason)))
+            def start():
+                if busy: return
+                dialog.destroy()
+                options=opts()
+                def process():
+                    usb_series.run(r,live,plan,out,sec,screen,cancel.is_set,say)
+                    if not cancel.is_set():
+                        return make(collection_rp6.load(r,out),out,options)
+                run("Série USB",process,lambda data:setcards(data,True) if data else None)
+            f=line(form)
+            if total: btn(f,"Lancer la série",start,True)
+            btn(f,"Annuler",dialog.destroy)
+        run("Aperçu des essais USB",prepare,display)
+    btn(row,"Préparer les essais",preview,True)
+    btn(row,"Tout sélectionner",lambda:listing.selection_set(*listing.get_children()))
+    hint(cat,"Sélection multiple avec Ctrl ou Maj. Choisis le paquet préféré et l’analyse d’images facultative dans Diagnostic USB.")
     listing=grid(cat,[("Titre présumé",240),("Console",98),("Format",72),("Type",96),("Chemin Android",510)])
+    listing.configure(selectmode="extended")
     def showcat(*a):
         listing.delete(*listing.get_children())
         for i,row in enumerate(records):
-            if query.get().casefold() in " ".join(row).casefold(): listing.insert("","end",iid=str(i),values=row)
+            if query.get().casefold() in " ".join(row).casefold(): listing.insert("","end",iid=str(i),values=(*row[:3],tr(row[3]),row[4]))
     query.trace_add("write",showcat)
-    pkg=tk.StringVar(value="aenu.aps3e")
+    pkg=tk.StringVar(value="")
     duration=tk.StringVar(value="120")
     trial_name=tk.StringVar()
     visual=tk.BooleanVar()
@@ -470,7 +545,7 @@ def show(r):
         def done(data):
             packages.configure(values=data)
             if data and pkg.get() not in data: pkg.set(data[0])
-            say("Paquets possibles — "+(", ".join(data) or "aucun, saisie manuelle possible"))
+            say(tr("Paquets possibles — ")+(", ".join(data) or tr("aucun, saisie manuelle possible")))
         run("Détection",dev.detect,done)
     btn(row,"Détecter",detect)
     entry(row,duration,"Durée en secondes",6)
@@ -493,10 +568,10 @@ def show(r):
         ident=usb.package(pkg.get().strip())
         filename=Path(usbfile.get()) if transfer.get() else None
         if filename and ("aps3e" in ident or "sx2a" in ident): raise ValueError("Utiliser l'observation seule pour ce système.")
-        if filename and not messagebox.askyesno("Copie sur la Retroid",f"Copier {filename.name} vers RP6_Test et demander le lancement dans {ident} ?\nAprès le test, ferme le jeu puis retire la copie avec le bouton prévu.",default="no"): return
+        if filename and not messagebox.askyesno(tr("Copie sur la Retroid"),tr("Copier {file} vers RP6_Test et lancer dans {app} ? Fermer ensuite le jeu et retirer la copie.").format(file=filename.name,app=ident),default="no"): return
         def receive(receipt): work.put(("call",lambda: receipts.append((dev,receipt))))
         key=linked_key.get()
-        if key and not messagebox.askyesno("Diagnostic lié","Confirmer l’association avec "+linked_name.get()+" et le paquet "+ident+" ? Vérifie que le jeu lancé correspond bien à cette édition.",default="no"): return
+        if key and not messagebox.askyesno(tr("Diagnostic lié"),tr("Associer {game} au paquet {app} ? Vérifier l’édition du jeu.").format(game=linked_name.get(),app=ident),default="no"): return
         args=(ident,out,int(duration.get()),trial_name.get(),visual.get(),cancel.is_set,say,filename,receive,key)
         choices=opts()
         old=list(originals)
@@ -511,7 +586,7 @@ def show(r):
     def remove():
         if not receipts: raise ValueError("Aucune copie USB vérifiée dans cette session.")
         dev,receipt=receipts[-1]
-        if messagebox.askyesno("Nettoyage",f"Jeu fermé sur la même console ? Retirer uniquement RP6_Test/{receipt[0]} après vérification ?",default="no"):
+        if messagebox.askyesno(tr("Nettoyage"),tr("Jeu fermé sur la même console ? Retirer uniquement RP6_Test/{file} après vérification ?").format(file=receipt[0]),default="no"):
             def done(_):
                 receipts.pop()
                 say("Copie de test retirée.")
@@ -524,8 +599,29 @@ def show(r):
             cancel.set()
             say("Arrêt demandé. Attendre la fin de l'opération avant de fermer.")
             return
-        if receipts and not messagebox.askyesno("Copies USB","Il reste des copies dans RP6_Test. Quitter et les gérer ensuite depuis Fichiers ?"): return
+        if receipts and not messagebox.askyesno(tr("Copies USB"),tr("Il reste des copies dans RP6_Test. Quitter et les gérer ensuite depuis Fichiers ?")): return
         win.destroy()
+    def switch_lang(event):
+        nonlocal lang
+        if busy:
+            lang_choice.set({"en":"English","fr":"Français"}[lang])
+            return
+        choice=opts()[0]
+        lang="en" if lang_choice.get()=="English" else "fr"
+        for widget,original in static:
+            if widget.winfo_exists(): widget.configure(text=tr(original))
+        for page,title in tabs: book.tab(page,text=tr(title))
+        for tree,name in headings:
+            if tree.winfo_exists(): tree.heading(name,text=tr(name))
+        objectives.configure(values=[tr(x) for x in conseils.STRATEGIES])
+        objective.set(tr(choice))
+        state.set(tr("Prêt"))
+        filters.configure(values=[tr("Tous")]+sorted({e.method for e in jobs if e.method}))
+        filter_var.set(tr("Tous"))
+        refresh()
+        showcat()
+        if report_path is not None: rebuild()
+    language.bind("<<ComboboxSelected>>",lambda event:safe(lambda:switch_lang(event))())
     win.protocol("WM_DELETE_WINDOW",close)
     say("Choisis un dossier source puis Auditer. Les onglets USB peuvent être utilisés séparément.")
     pump()

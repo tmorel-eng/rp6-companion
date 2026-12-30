@@ -1,35 +1,57 @@
-# D’où viennent les recommandations de la version 3.0 ?
+# Sources and validation for RP6 Companion 3.1
 
-L’objectif est d’obtenir un point de départ reproductible pour la [Retroid Pocket 6](https://www.goretroid.com/collections/frontpage/products/retroid-pocket-6-handheld) de 8 Go. Les essais privilégient d’abord les réglages d’origine, puis un changement à la fois. Une option suggérée reste à vérifier dans la version installée de l’émulateur.
+The goal is a repeatable starting configuration for the [Retroid Pocket 6](https://www.goretroid.com/collections/frontpage/products/retroid-pocket-6-handheld) with 8 GB of RAM. Start with the emulator's defaults. Compare one change at a time in the same scene after initial compilation. Check that the setting exists in the installed build before trying it.
 
-## Identification et priorité
+- [Game-specific sources](SOURCES-TITRES.md) explain which editions and settings the built-in recommendations cover.
+- [Android launch contracts](SOURCES-LANCEURS.md) describe supported packages, folder permissions and per-emulator launch requests.
+- [USB measurements](SOURCES-USB.md) explain memory samples, exit attribution and inconclusive results.
 
-1. **Reconnaître le jeu.** Utiliser les métadonnées publiques lisibles ou une correspondance créée lors d’une conversion. Les traces de conversion sont locales et dépendent du chemin, de la taille et de la date de modification. Les identifiants présents dans le nom sont signalés. Des éléments contradictoires suspendent les conseils ciblés. Une suggestion par titre seul doit être confirmée.
-2. **Tenir compte des essais locaux.** Un diagnostic USB rattaché à la fiche remonte les incidents observés. Le code de sortie Android 3 indique une fermeture sous pression mémoire lorsque le système fournit cette information. La RAM disponible à un instant donné ne suffit pas à ce diagnostic. [Référence Android](https://developer.android.com/reference/android/app/ApplicationExitInfo#REASON_LOW_MEMORY).
-3. **Consulter les profils et les pistes propres au jeu.** Une option déjà prise en charge par l’émulateur est généralement à conserver. Les explications détaillent les cas où le nom d’une case est inversé ou dépend de la version.
-4. **Comparer les formats et l’objectif choisi.** Appliquer la même configuration aux deux copies pour comparer les formats. Une validation manuelle reste associée à la fiche testée. Si une mise à jour ou un changement de pilote intervient, effectuer une nouvelle partie avant de confirmer.
-5. **Comparer les retours communautaires.** Les mesures d’un autre appareil restent séparées des essais locaux.
+## How to read a recommendation
 
-## Couverture mesurée
+1. **Check the edition.** The app reads available public metadata or consults a local conversion record. It flags IDs inferred from filenames. Conflicting evidence suspends targeted advice. Confirm any title-only candidate in the emulator before using it.
+2. **Review local results.** A linked diagnostic can suggest a follow-up test. Android [exit reason 3](https://developer.android.com/reference/android/app/ApplicationExitInfo#REASON_LOW_MEMORY) indicates a low-memory kill for the reported process. Low available RAM alone cannot establish one. For aPS3e, reducing maximum LLVM compilation threads from four to two is a trial for a suspected memory-related exit during compilation. Keep PPU threads unchanged.
+3. **Check the emulator profile.** Keep built-in fixes enabled unless there is evidence of a problem. Some Android labels invert the underlying option. A desktop setting may be absent from an Android port.
+4. **Compare like with like.** For a format comparison, keep the same game revision, updates, DLC, driver, emulator version and settings. Test the original and the converted copy separately. The app keeps their histories and manual approvals separate. After an emulator or driver update, test again.
+5. **Treat community results as leads.** The report distinguishes other owners' observations from local tests. Original console capabilities, including controller counts, do not guarantee Android support.
 
-Les valeurs ci-dessous proviennent des fichiers consultés pour la 3.0. Plusieurs identifiants peuvent désigner le même jeu dans des régions ou éditions différentes. Ces décomptes mesurent la couverture du lecteur de données. Aucune mesure de performances matérielles ne peut en être déduite.
+## Built-in coverage
 
-| Source | Observation | Portée |
+The [built-in catalog](titres.py) has **214 game IDs for 94 distinct title and system pairs**. A game can have several IDs for different regions or editions. The counts measure available recommendations. They do not measure performance or confirm playability.
+
+| System | Game IDs | Distinct titles |
+|---|---:|---:|
+| Wii U | 99 | 34 |
+| Wii | 48 | 12 |
+| Switch | 39 | 38 |
+| GameCube | 27 | 9 |
+| PS3 | 1 | 1 |
+| **Total** | **214** | **94** |
+
+Wii U resolution choices come from [Cemu graphics packs](https://github.com/cemu-project/cemu_graphic_packs). Availability depends on the Android port. Switch entries include controller requirements and multiplayer checks. Wii and GameCube advice can also appear alongside the installed Dolphin profile.
+
+## Optional reference data
+
+These measurements use the reference files below. They are separate from the built-in catalog. A recognized database ID can lack a setting the current reader understands.
+
+| Source | Measured coverage | Limits |
 |---|---|---|
-| Règles intégrées | 95 identifiants pour 45 couples titre et console | 74 identifiants Wii U, 20 Switch et 1 PS3, avec des sources sur chaque fiche |
-| [DuckStation](https://github.com/stenzek/duckstation/blob/master/data/resources/gamedb.yaml) | 10 638 séries au format reconnu, dont 2 800 avec une piste | 1 242 comportent un réglage hors multijoueur. Les autres concernent les manettes. |
-| [PCSX2](https://github.com/PCSX2/pcsx2/blob/master/bin/resources/GameIndex.yaml) | 12 909 séries lues, 3 849 avec une piste | Les [règles PC](https://github.com/PCSX2/pcsx2/blob/master/pcsx2/Docs/GameIndex.md) aident à choisir un test dans [NetherSX2](https://github.com/Trixarian/NetherSX2-patch). Les valeurs internes ne sont pas copiées. |
-| [PPSSPP 2.0.2](https://github.com/hrydgard/ppsspp/blob/v2.0.2/assets/compat.ini) | 971 ID avec une règle interprétée | Préférer les données de l’APK installé et les [recommandations du projet](https://www.ppsspp.org/docs/settings/recommended/). |
-| [Dolphin](https://github.com/dolphin-emu/dolphin/tree/master/Data/Sys/GameSettings) | Vérification sur [RMC.ini](https://github.com/dolphin-emu/dolphin/blob/master/Data/Sys/GameSettings/RMC.ini), 2 réglages retenus pour RMCP01 | Le lecteur tient compte de la révision si connue. La couverture globale dépend des profils disponibles. |
-| [EmuReady](https://www.emuready.com/docs/api/reference) | Adaptateur expérimental. Contrat et pagination testés sur des réponses simulées. | Aucun volume réel de retours vérifié. Système, nom normalisé et émulateur doivent correspondre. Les rapports sans RAM indiquée sont marqués séparément. |
+| [DuckStation](https://github.com/stenzek/duckstation/blob/master/data/resources/gamedb.yaml) | 10,638 serials recognized, 2,800 with advice | 1,242 have advice beyond controller support. |
+| [PCSX2](https://github.com/PCSX2/pcsx2/blob/master/bin/resources/GameIndex.yaml) | 12,909 serials recognized, 3,849 with advice | [Desktop game fixes](https://github.com/PCSX2/pcsx2/blob/master/pcsx2/Docs/GameIndex.md) suggest tests in [NetherSX2](https://github.com/Trixarian/NetherSX2-patch). The tool does not copy internal numeric values. |
+| [PPSSPP 2.0.2](https://github.com/hrydgard/ppsspp/blob/v2.0.2/assets/compat.ini) | 971 IDs with an interpreted rule | Prefer data from the installed APK and the [project's recommendations](https://www.ppsspp.org/docs/settings/recommended/). |
+| [Dolphin](https://github.com/dolphin-emu/dolphin/tree/master/Data/Sys/GameSettings) | Two applicable settings for RMCP01 in [RMC.ini](https://github.com/dolphin-emu/dolphin/blob/master/Data/Sys/GameSettings/RMC.ini) | The profile reader uses the disc revision when known. Overall coverage depends on the available files. |
+| [EmuReady](https://www.emuready.com/docs/api/reference) | Experimental adapter tested against simulated responses and pagination | Live coverage is unknown. Matching requires the normalized title, platform and emulator. Reports missing RAM details are labeled separately. |
 
-La base intégrée figure dans [titres.py](titres.py). Les résolutions Wii U sont issues des [packs Cemu](https://github.com/cemu-project/cemu_graphic_packs). Leur disponibilité sous Android dépend du port utilisé. Les fiches Switch combinent réglages initiaux, contraintes de commandes et tests de multijoueur. Les références à des capacités d’origine du jeu ne confirment pas leur prise en charge sur Android. La piste [aPS3e](https://github.com/aenu1/aps3e) sur les tâches LLVM est une hypothèse conditionnelle. Seul un test comparatif permet de la retenir.
+Reference updates are optional. A targeted Dolphin request discloses the requested game IDs and sometimes revisions to GitHub. EmuReady searches by device and matches titles locally. Keep reports, paths and player notes out of public issues.
 
-## Reproduire les décomptes
+## Reproduce the counts
 
-Dans **Sources**, télécharger les catalogues PS1, PS2 et PSP. Exécuter ensuite `python3 verifier_bases.py ./resultats/bases` en adaptant le chemin. Les fichiers de référence suivent les versions en amont et peuvent changer. Le programme ne redistribue aucune base tierce.
+To check the built-in counts, run the following command from the project directory. To check the optional counts too, first download the PS1, PS2 and PSP catalogs in **Sources** and use the path to the resulting cache.
 
-Empreintes SHA-256 des fichiers utilisés pour le relevé initial du 30 décembre 2026.
+```sh
+python3 verifier_bases.py ./results/bases
+```
+
+The program does not redistribute third-party databases. Upstream files can change. SHA-256 checksums for the initial reference snapshot of 30 December 2026 follow.
 
 ```text
 2448826bd230428820fd75d241081ca81ef16f5f3746ee5fee2709fae1dc7f3e  gamedb.yaml
@@ -38,11 +60,15 @@ Empreintes SHA-256 des fichiers utilisés pour le relevé initial du 30 décembr
 103b3063b3449be86fe95289b886a8c3c0bf29a2f553ac8db4d4002b8397851a  RMC.ini
 ```
 
-## Essais techniques
+## Validation boundaries
 
-Lancer `python3 -m unittest discover -v` sans console ni accès réseau. Deux tests facultatifs s’activent avec les variables d’environnement suivantes.
+- **Library.** The combined view displays the most recent local PC and USB snapshots. A saved report does not authorize a launch. A guided test needs a fresh inventory of the connected device. The device check uses file size and modification time. A replacement with identical metadata may go unnoticed.
+- **Conversion.** A receipt uses the local path, size and modification time. The link between versions helps navigation. It cannot certify every file in a multi-track disc or Wii U folder after a change. Reconvert changed sources into a fresh output directory and test both versions in the emulator.
+- **USB.** Android can accept a request while the emulator shows a menu, blocks on a prompt or loads a different edition. A short observation may miss a delayed crash. Save and exit the running game normally before the next request. Verify audio, input, gameplay and save reload manually.
 
-- `ZARCHIVE_TEST` indique l’exécutable [ZArchive](https://github.com/Exzap/ZArchive) pour un aller-retour WUA avec des fichiers synthétiques.
-- `WUX_READER` indique un vérificateur indépendant prenant en arguments le WUX et le WUD d’origine. Il doit sortir avec le code zéro en cas d’égalité intégrale. Le contrôle initial utilisait un programme de comparaison basé sur le lecteur [WudCompress](https://github.com/cemu-project/WudCompress).
+Run `python3 -m unittest discover -v` offline without a console. Two optional external checks use environment variables.
 
-L’interface est contrôlée par simulation de widgets Tk, Android par simulation d’ADB et le parcours Switch par des conteneurs synthétiques avec outil simulé. Il reste à tester sur ordinateur Windows et sur la console, avec les versions utilisées des émulateurs et des outils tiers.
+- `ZARCHIVE_TEST` points to the [ZArchive](https://github.com/Exzap/ZArchive) executable for a synthetic WUA round trip.
+- `WUX_READER` points to an independent verifier taking the WUX and original WUD paths. It must return zero only for an exact match. The initial test used a comparator built with the [WudCompress reader](https://github.com/cemu-project/WudCompress).
+
+The tests simulate Tk widgets and ADB responses. The Switch workflow uses synthetic containers and a simulated conversion tool. Repeat the workflow on Windows and the handheld with the actual installed builds before relying on any game-specific result.

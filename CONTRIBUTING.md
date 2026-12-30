@@ -1,20 +1,25 @@
-# Contribuer aux réglages de jeux
+# Contributing to RP6 Companion
 
-Un résultat sur un seul appareil est utile, même en cas d’échec. Ouvrez une discussion dans **Issues → New issue → Retour de réglage** ou complétez un signalement existant pour la même édition. Utilisez une fiche par jeu et par réglage.
+A reproducible failure on one device is useful. Open **Issues → New issue → Game settings report** or add to an existing report for the same edition. Cover one game and one change per report. Reports in English or French are welcome.
 
-## Comparer deux essais
+## Compare two runs
 
-1. Relevez l’identifiant public du jeu de base, sa région, sa version, le format et les éventuels correctifs. Précisez le modèle de console, la RAM, Android, le mode de performance, l’émulateur et le pilote avec leurs versions.
-2. Notez le réglage initial A. Décrivez une scène reproductible, par exemple un tour du même circuit avec le même nombre de joueurs. Distinguez le premier lancement avec compilation et les lancements suivants.
-3. Changez une seule option dans le profil du jeu pour l’essai B. Rejouez la scène dans les mêmes conditions. Si possible, revenez à A pour vérifier que l’effet se répète. Pour tester une conversion, gardez les réglages identiques et changez uniquement le fichier utilisé.
-4. Indiquez la durée, le nombre d’essais, les défauts et ce qui a réellement été testé. Séparez mesures et impressions. Un écran titre affiché ne suffit pas à confirmer qu’une partie fonctionne.
+1. Record the base game's public ID, region, version, file format, updates and patches. Include the handheld model, RAM, Android version, performance mode, emulator build and graphics driver version.
+2. Start with configuration A. Pick a repeatable scene, such as a lap on the same track with the same number of players. Record first-run compilation separately from later launches.
+3. For configuration B, change one option in the game's profile. Repeat the scene under the same conditions. If possible, switch back to A to see whether the difference repeats. To compare file formats, change only the file and keep every setting the same.
+4. State how long each run lasted and how often the issue occurred. Separate measurements from impressions. A visible title screen or a successful USB observation leaves gameplay, controls, audio and save handling unverified.
 
-## Protéger les données
+## Protect personal information
 
-Les tickets sont publics. Résumez les observations en texte. Écartez les journaux bruts, les captures personnelles, les chemins locaux, les identifiants de compte ou d’appareil et les rapports d’inventaire. Ne joignez aucun fichier de jeu, BIOS, micrologiciel, sauvegarde, clé, licence, jeton ou lien de téléchargement de ces contenus.
+Share a short written summary. Leave out raw logs, screenshots with personal details, local paths, account or device IDs, serial numbers and inventory exports. The public game ID is enough. Never attach games, BIOS images, firmware, saves, keys, licenses, tokens or download links for these items.
 
-## Proposer du code ou des données
+## Propose code or data
 
-Décrivez la modification, sa source et ses limites. Vérifiez séparément les droits sur le code et sur les données. Une page publique ne suffit pas à autoriser la redistribution. Pour chaque élément tiers, fournissez le lien d’origine, la version, les conditions de réutilisation et l’attribution applicable. En cas de doute, limitez-vous à un lien et à vos observations originales. Ne supposez aucune licence en l’absence de mention explicite.
+Explain what changes, the evidence for it and the limits of the claim. Check rights to code and data separately. Public access alone does not grant redistribution rights. For third-party material, provide the original link, revision, reuse terms and required attribution. When uncertain, share a link and your own observations. Avoid assuming a license where none is stated.
 
-Ajoutez un test avec des données synthétiques, dont un cas voisin qui doit rester exclu. Depuis la racine du dépôt, lancez `python -m unittest discover -v` avec Python 3.10 ou plus récent. Indiquez les échecs et les tests ignorés. Distinguez les simulations des essais sur une console réelle.
+- Include synthetic tests for the intended case and a similar case that should remain excluded.
+- Provide both English and French wording for new advice. Preserve original game IDs, user-entered notes and filenames.
+- For new launchers, document the emulator's exported activity, input format and supported package names. Keep the manual fallback available. A launcher must never terminate another game, grant itself access or change system settings.
+- From the repository root, run `python -m unittest discover -v` with Python 3.10 or later. Include skipped checks and failures in the report. Distinguish simulations from on-device testing.
+
+See [Sources and validation](SOURCES.md) for the evidence behind the current recommendations.

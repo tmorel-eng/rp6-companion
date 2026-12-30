@@ -7,10 +7,10 @@ import conseils
 import identification as ids
 from nintendo import check_stop
 
-def build(r,raw,out,say=print,stop=lambda:False,mode="Équilibre",ppsspp="",dolphin="",demo=False):
-    games,refs=conseils.advise(r,raw,out,mode,say,stop,ppsspp,dolphin)
+def build(r,raw,out,say=print,stop=lambda:False,mode="Équilibre",ppsspp="",dolphin="",demo=False,lang="fr"):
+    games,refs=conseils.advise(r,raw,out,mode,say,stop,ppsspp,dolphin,lang)
     check_stop(stop)
-    path=conseils.save(r,out,games,refs,say,demo)
+    path=conseils.save(r,out,games,refs,say,demo,lang)
     return raw,games,path
 
 def from_usb(r,rows):
@@ -81,10 +81,12 @@ def cli(r,argv):
     import argparse
     parser=argparse.ArgumentParser(description="Recommandations hors ligne ou enrichies sur demande. Aucune conversion.")
     group=parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--library","--bibliotheque",action="store_true",help="Read the last PC and USB inventories")
     group.add_argument("--source",help="Dossier local des jeux")
-    group.add_argument("--rapport",help="audit-*.json v2/v3 ou bibliotheque-*.csv, sans accès aux jeux")
-    group.add_argument("--exemple",action="store_true",help="Rapport de démonstration sans jeu")
-    parser.add_argument("--sortie",required=True)
+    group.add_argument("--rapport","--report",help="audit-*.json v2/v3 ou bibliotheque-*.csv, sans accès aux jeux")
+    group.add_argument("--exemple","--demo",action="store_true",help="Rapport de démonstration sans jeu")
+    parser.add_argument("--sortie","--out",required=True)
+    parser.add_argument("--lang",choices=["en","fr"],default="en" if r.sys.argv[1:2]==["advice"] else "fr")
     parser.add_argument("--objectif",choices=["equilibre","autonomie","qualite"],default="equilibre")
     parser.add_argument("--ppsspp",default="",help="compat.ini ou APK local du projet")
     parser.add_argument("--dolphin",default="",help="Dossier GameSettings ou APK local du projet")
@@ -92,11 +94,14 @@ def cli(r,argv):
                         help="Accès réseau explicite. dolphin demande les INI des identifiants détectés à GitHub.")
     a=parser.parse_args(argv)
     out=Path(a.sortie).expanduser().resolve()
+    import collection_rp6
     if a.source:
         root,out=r.check_roots(a.source,a.sortie)
         es,ws=r.scan(root,say=print)
         r.save_reports(out,root,es,ws)
         raw=ids.entries(r,es,root,out,lambda:False)
+        raw=collection_rp6.save(r,out,"PC",raw)
+    elif a.library: raw=collection_rp6.load(r,out)
     elif a.rapport: raw=from_report(r,Path(a.rapport))
     else: raw=example()
     mode=dict(zip(("equilibre","autonomie","qualite"),conseils.STRATEGIES))[a.objectif]
@@ -104,4 +109,5 @@ def cli(r,argv):
         try: bases.refresh(out,raw,name,lambda:False,print)
         except (ValueError,OSError,KeyError,AttributeError,TypeError,RecursionError) as err:
             print("Source indisponible, utilisation des données locales —",err)
-    build(r,raw,out,mode=mode,ppsspp=a.ppsspp,dolphin=a.dolphin,demo=a.exemple)
+    import i18n
+    build(r,raw,out,say=lambda message:print(i18n.text(message,a.lang)),mode=mode,ppsspp=a.ppsspp,dolphin=a.dolphin,demo=a.exemple,lang=a.lang)

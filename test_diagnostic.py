@@ -1,4 +1,5 @@
 """Scénarios ADB simulés. Les tests ne demandent ni accès USB ni capture réelle."""
+from datetime import datetime, timedelta
 import json
 from pathlib import Path
 import tempfile
@@ -28,13 +29,20 @@ class Scenario(u.Device):
         self.i=-1
         self.history=iter((previous,current))
         self.calls=[]
+        self.offline=False
 
     def call(self,*args,**opt):
         self.calls.append(args)
+        if self.offline:
+            if opt.get("optional"): return ""
+            raise RuntimeError("private_field")
+        if args==("get-state",): return "device"
+        if args[:2]==("shell","date"):
+            return (datetime(2026,3,26,10,11,10)+timedelta(seconds=u.time.monotonic())).isoformat(timespec="milliseconds")
         if args[:3]==("shell","pm","path"):
             return "package:base.apk"
         if args[:3]==("shell","dumpsys","package"):
-            return "versionName=1.5\n secret=private_field"
+            return "versionName=1.5\n versionCode=51 minSdk=30\n secret=private_field"
         if args==("shell","getprop","ro.product.model"):
             return "Retroid Pocket 6"
         if args[:4]==("shell","dumpsys","activity","exit-info"):
@@ -54,15 +62,15 @@ class Scenario(u.Device):
 
 
 class USBTests(unittest.TestCase):
-    def observe(self,steps,old=HEAD,new=HEAD):
-        fake=Scenario(steps,old,new)
+    def observe(self,steps,old=HEAD,new=HEAD,fake=None,screen=False,**options):
+        fake=fake or Scenario(steps,old,new)
         self.calls=fake.calls
         clock=[0]
         def tick(value):
             clock[0]+=value
         with tempfile.TemporaryDirectory() as folder, patch.object(u.time,"monotonic",side_effect=lambda:clock[0]),patch.object(u.time,"sleep",side_effect=tick):
-            result=fake.observe(PKG,Path(folder),16,"FIFA",False,lambda:False,lambda s:None,
-                                game_key="ps3:NPEB02461")
+            result=fake.observe(PKG,Path(folder),16,"FIFA",screen,lambda:False,lambda s:None,
+                                game_key="ps3:NPEB02461",**options)
             raw=next(Path(folder).glob("diagnostic-*.json")).read_text("utf8")
             self.assertNotIn("private_field",raw)
             self.assertEqual(json.loads(raw),result)
@@ -134,6 +142,158 @@ class USBTests(unittest.TestCase):
         result=self.observe([GAME],new=HEAD+event(proc=PKG,code=3,pid=123))
         self.assertEqual(result["codes_sortie_android"],[3])
         self.assertEqual(result["codes_sortie_rendu"],[])
+
+    def test_device_selection_without_logging_serial(self):
+        serial="RP6.test_01-9"
+        for invalid in ("", "one two", "bad:5555", "bad;cmd", "a"*129, 123):
+            with self.assertRaises(ValueError):
+                u.Device("unused",serial=invalid)
+        with patch.object(u.subprocess,"run") as run:
+            run.return_value.returncode=1
+            run.return_value.stderr=serial.encode()
+            with self.assertRaises(RuntimeError) as err:
+                u.Device("unused",serial=serial).call("get-state")
+            self.assertNotIn(serial,str(err.exception))
+            self.assertEqual(run.call_args.args[0],["unused","-s",serial,"get-state"])
+            u.Device("unused").call("get-state",optional=True)
+            self.assertEqual(run.call_args.args[0],["unused","-d","get-state"])
+
+    def test_detect_android_packages(self):
+        names=["io.github.lime3ds.android","me.magnum.melonds","org.mupen64plusae.v3.alpha"]
+        rows="\n".join("package:"+v for v in names+["com.example.other"])
+        dev=u.Device("unused")
+        with patch.object(dev,"call",side_effect=["device",rows]):
+            self.assertEqual(dev.detect(),sorted(names))
+
+    def test_automatic_launch_is_after_baseline_and_never_a_verdict(self):
+        fake=Scenario([("",""),GAME],HEAD,HEAD)
+        def action():
+            self.assertEqual(fake.calls[-1][:2],("shell","date"))
+            self.assertIn(("shell","dumpsys","activity","exit-info",PKG),fake.calls)
+            return True
+        data=self.observe([],fake=fake,launch_action=action)
+        self.assertTrue(data["lancement_demande"] and data["lancement_accepte"])
+        self.assertFalse(data["interrompu"])
+        self.assertTrue(data["premier_plan_observe"])
+        self.assertEqual(data["etat_observation"],"observe")
+        self.assertEqual((data["version"],data["version_code"]),("1.5",51))
+        self.assertEqual(data["pss_premier_plan_max_mio"],2048)
+        self.assertEqual(data["pss_premier_plan_mediane_mio"],2048)
+        self.assertEqual(data["ram_disponible_premier_plan_min_mio"],512)
+        self.assertGreaterEqual(data["pss_premier_plan_echantillons"],3)
+        self.assertGreaterEqual(data["duree_observee_s"],15)
+        self.assertFalse(any("force-stop" in args for args in fake.calls))
+
+    def test_automatic_refusal_skips_observation(self):
+        data=self.observe([GAME],new=HEAD+event(),launch_action=lambda:False)
+        self.assertFalse(data["lancement_accepte"])
+        self.assertFalse(data["mesures"])
+        self.assertEqual(data["codes_sortie_android"],[])
+        self.assertEqual(data["etat_observation"],"non_concluant")
+        self.assertFalse(any("pidof" in args or "meminfo" in args for args in self.calls))
+
+    def test_automatic_same_activity_or_wrong_focus(self):
+        for steps in ([GAME],[("","854")]):
+            data=self.observe(steps,new=HEAD+event(),launch_action=lambda:True,wait_seconds=2)
+            self.assertEqual(data["etat_observation"],"non_concluant")
+            self.assertFalse(data["codes_sortie_android"])
+            self.assertIsNone(data["pss_premier_plan_max_mio"])
+
+    def test_auto_renderer_killed_before_first_foreground(self):
+        steps=[("",""),("","854"),("","")]
+        data=self.observe(steps,new=HEAD+event(code=3,pid=854),launch_action=lambda:True)
+        self.assertFalse(data["premier_plan_observe"])
+        self.assertTrue(data["historique_accessible"])
+        self.assertEqual(data["etat_observation"],"incident")
+        self.assertEqual(data["codes_sortie_rendu"],[3])
+        self.assertEqual(data["codes_sortie_android"],[3])
+
+    def test_disconnected_during_launch(self):
+        fake=Scenario([MENU,GAME],HEAD,HEAD+event())
+        def launch():
+            fake.offline=True
+            return True
+        data=self.observe([],fake=fake,launch_action=launch)
+        self.assertTrue(data["interrompu"])
+        self.assertEqual(data["etat_observation"],"interrompu")
+        self.assertFalse(data["codes_sortie_android"])
+        self.assertFalse(data["mesures"])
+
+    def test_old_delayed_event_revised_reason_and_wrong_pid(self):
+        for old,new in ((HEAD,HEAD+event().replace("2026-03","2026-02")),
+                        (HEAD,HEAD+event().replace("2026-03","2026-04")),
+                        (HEAD+event(code=1),HEAD+event(code=3)),
+                        (HEAD,HEAD+event(pid=852))):
+            data=self.observe([GAME],old,new)
+            self.assertFalse(data["codes_sortie_android"])
+            self.assertNotIn("plantage",data["bilan"])
+        data=self.observe([GAME],new=HEAD+event(code=3))
+        self.assertEqual(data["etat_observation"],"incident")
+
+    def test_no_history_conclusions_on_clock_change(self):
+        fake=Scenario([GAME],HEAD,HEAD+event())
+        fallback=fake.call
+        def call(*args,**opt):
+            if args[:2]==("shell","date") and fake.i>=0:
+                return "2026-03-26T14:11:12.123"
+            return fallback(*args,**opt)
+        fake.call=call
+        data=self.observe([],fake=fake)
+        self.assertFalse(data["historique_accessible"])
+        self.assertFalse(data["codes_sortie_android"])
+        self.assertEqual(data["etat_observation"],"non_concluant")
+
+    def test_top_activity_and_window_privacy(self):
+        resumed="mResumedActivity: ActivityRecord{u0 aenu.aps3e/.EmulatorActivity}"
+        top="topResumedActivity=ActivityRecord{u0 another.app/.Home}"
+        self.assertFalse(u.foreground(resumed+"\n"+top,PKG))
+        self.assertIsNone(u.foreground(top+"\n"+top.replace("another.app",PKG),PKG))
+        fake=Scenario([GAME],HEAD,HEAD)
+        fallback=fake.call
+        def call(*args,**opt):
+            if args==("shell","dumpsys","window","windows"):
+                return "mCurrentFocus=Window{u0 another.app/.Home}"
+            return fallback(*args,**opt)
+        fake.call=call
+        data=self.observe([],fake=fake,screen=True)
+        self.assertEqual(data["images_analysees"],0)
+        self.assertFalse(any("screencap" in args for args in fake.calls))
+
+    def test_filter_other_pid_or_package_and_versions(self):
+        text=f"** MEMINFO in pid 731 [{RENDER}] **\nTOTAL PSS: 1024"
+        self.assertEqual(u._process_memory(text,RENDER,{731}),text)
+        self.assertFalse(u._process_memory(text,RENDER,{732}))
+        self.assertFalse(u._process_memory(text,PKG,{731}))
+        self.assertFalse(u._process_memory(text+"\n"+text,RENDER,{731}))
+        packages="Package [other]:\n versionName=4\nPackage [aenu.aps3e]:\n versionName=1.2 beta\n versionCode=45"
+        self.assertEqual(u._app_version(packages,PKG),("1.2 beta",45))
+
+    def test_launch_warning_is_not_confirmed(self):
+        d=u.Device("unused")
+        name="RP6auto_"+"0"*32+".rvz"
+        for response,expected in (("Status: ok\nActivity: demo.test/.Ready",True),
+            ("Status: ok\nActivity: wrong.app/.Ready",False),
+            ("Warning: Activity not started, task brought to front\nStatus: ok",False),
+            ("Status: timeout",False)):
+            with patch.object(d,"call",return_value=response):
+                self.assertEqual(d.launch("demo.test",name),expected)
+
+    def test_am_start_stderr_even_when_adb_returns_zero(self):
+        dev=u.Device("unused")
+        filename="RP6auto_"+"0"*32+".rvz"
+        with patch.object(u.subprocess,"run") as run:
+            response=run.return_value
+            response.returncode=0
+            response.stdout=b"Status: ok\nActivity: demo.test/.Ready"
+            response.stderr=b"Warning: Activity not started, task brought to front\n"
+            self.assertFalse(dev.launch("demo.test",filename))
+            self.assertIn("Warning:",dev.call("shell","am","start","-W"))
+            self.assertEqual(dev.call("shell","dumpsys","package","demo.test"),response.stdout.decode())
+            self.assertEqual(dev.call("exec-out","screencap",raw=True),response.stdout)
+            response.stderr=b""
+            self.assertTrue(dev.launch("demo.test",filename))
+            response.stdout+=b"\nLaunchState: HOT"
+            self.assertFalse(dev.launch("demo.test",filename))
 
 
 if __name__=="__main__":

@@ -535,7 +535,10 @@ def gui():
 
 def main():
     if len(sys.argv)==1: gui(); return
-    if sys.argv[1]=="conseils":
+    if sys.argv[1]=="usb":
+        import usb_series
+        return usb_series.cli(sys.modules[__name__],sys.argv[2:])
+    if sys.argv[1] in ("conseils","advice"):
         import atelier
         return atelier.cli(sys.modules[__name__],sys.argv[2:])
     ap=argparse.ArgumentParser(description=__doc__,epilog="Recommandations par jeu : retroid_audit.py conseils --help"); ap.add_argument("action",choices=["audit","convert"]); ap.add_argument("--source",required=True); ap.add_argument("--sortie",required=True)
