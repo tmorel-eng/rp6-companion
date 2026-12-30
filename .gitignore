@@ -16,3 +16,8 @@
 !/tools/
 /tools/*
 !/tools/UTILITAIRES.txt
+!/SOURCES-*.md
+!/Construire_Windows.bat
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/windows.yml
