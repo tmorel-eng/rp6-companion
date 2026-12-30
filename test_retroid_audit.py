@@ -61,7 +61,7 @@ class AuditTests(unittest.TestCase):
     def test_reports(self):
         self.gc(); e,w=r.scan(self.root)
         j,c=r.save_reports(self.out,self.root,e,w)
-        self.assertEqual(json.loads(j.read_text())["summary"]["auto_jobs"],1)
+        self.assertEqual(json.loads(j.read_text(encoding="utf-8"))["summary"]["auto_jobs"],1)
         self.assertIn("rvz",c.read_text(encoding="utf-8-sig"))
     def fake_run(self,cmd,log,stop):
         src=Path(cmd[cmd.index("-i")+1]); dest=Path(cmd[cmd.index("-o")+1])
