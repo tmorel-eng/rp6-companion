@@ -1,0 +1,10 @@
+Aucun binaire fourni. Voir LISEZ-MOI.md pour les sites des projets.
+Décompresser les utilitaires utiles ici, chacun dans son propre dossier avec ses dépendances.
+Exemples pour Windows :
+  tools\zarchive\zarchive.exe
+  tools\platform-tools\adb.exe
+  tools\nsz\nsz.exe
+  tools\chdman\chdman.exe
+  tools\dolphin\DolphinTool.exe
+  tools\maxcso\maxcso.exe
+L’audit PC, les conseils, les profils, les raccourcis et WUD vers WUX fonctionnent sans outil externe.

@@ -1,0 +1,571 @@
+#!/usr/bin/env python3
+"""Retroid Pocket 6 - audit local et conversion prudente. Python 3.10+."""
+from __future__ import annotations
+import argparse, csv, hashlib, json, os, re, shutil, stat, struct, subprocess, sys
+import tempfile, threading, queue, time, uuid
+from collections import Counter, defaultdict
+from dataclasses import dataclass, asdict, field
+from pathlib import Path
+
+import nintendo as nt
+VERSION = "3.0"
+BASE = Path(__file__).resolve().parent
+GIB = 1024**3
+TOOLS = {"chdman": ("chdman.exe","chdman"), "dolphin": ("DolphinTool.exe","dolphin-tool","DolphinTool"), "maxcso": ("maxcso.exe","maxcso")}
+TOOLS.update({"zarchive":("zarchive.exe","zarchive"),"nsz":("nsz.exe","nsz"),"adb":("adb.exe","adb")})
+ALIASES = {
+    "switch2":["switch2","ns2","nintendoswitch2","nx2"],
+    "ps1": ["ps1","psx","psone","playstation","sonyplaystation","playstation1"],
+    "ps2": ["ps2","playstation2","sonyplaystation2"], "ps3": ["ps3","playstation3","sonyplaystation3"],
+    "psp": ["psp","playstationportable","sonypsp"], "vita": ["psvita","vita","playstationvita"],
+    "gc": ["gc","gcn","ngc","gamecube","nintendogamecube"], "wii": ["wii","nintendowii"],
+    "wiiu": ["wiiu","nintendowiiu"], "switch": ["switch","nintendoswitch","nsw"],
+    "dc": ["dreamcast","segadreamcast","dc"], "saturn": ["saturn","segasaturn"],
+    "segacd": ["segacd","megacd","segamegacd"], "pcecd": ["pcecd","pcenginecd","turbografxcd"],
+    "xbox": ["xbox","microsoftxbox"], "xbox360": ["xbox360","microsoftxbox360"],
+    "nds": ["nds","ds","nintendods"], "3ds": ["3ds","nintendo3ds"], "n64": ["n64","nintendo64"],
+    "gba": ["gba","gameboyadvance"], "gb": ["gb","gameboy"], "gbc": ["gbc","gameboycolor"],
+    "nes": ["nes","famicom"], "snes": ["snes","supernintendo","sfc"], "md": ["megadrive","genesis","md"],
+    "arcade": ["arcade","mame","fbneo","fba"],
+}
+NAMES = {"switch2":"Switch 2","ps1":"PS1","ps2":"PS2","ps3":"PS3","psp":"PSP","vita":"PS Vita","gc":"GameCube",
+         "wii":"Wii","wiiu":"Wii U","switch":"Switch","dc":"Dreamcast","saturn":"Saturn","segacd":"Mega CD",
+         "pcecd":"PC Engine CD","xbox":"Xbox","xbox360":"Xbox 360","nds":"DS","3ds":"3DS",
+         "n64":"N64","gba":"GBA","gb":"GB","gbc":"GBC","nes":"NES","snes":"SNES","md":"Mega Drive","arcade":"Arcade","?":"Inconnue"}
+EXT_HINT = {".nup":"switch2",".gcm":"gc",".wbfs":"wii",".wud":"wiiu",".wux":"wiiu",".wua":"wiiu",".rpx":"wiiu",
+            ".nsp":"switch",".xci":"switch",".nsz":"switch",".xcz":"switch",".gdi":"dc",".cdi":"dc",
+            ".vpk":"vita",".nds":"nds",".3ds":"3ds",".cia":"3ds",".cci":"3ds",".z64":"n64",".n64":"n64",
+            ".v64":"n64",".gba":"gba",".gb":"gb",".gbc":"gbc",".nes":"nes",".sfc":"snes",".smc":"snes",".sms":"md",".md":"md"}
+CD_SYSTEMS = {"ps1","ps2","dc","saturn","segacd","pcecd"}
+OPT = {".chd",".rvz",".cso",".wua",".wux"}
+GAME_EXT = set(EXT_HINT) | OPT | {".iso",".bin",".cue",".img",".ccd",".sub",".mdf",".mds",".pkg",".rap",".rif",
+          ".zip",".7z",".rar",".m3u",".m3u8",".gcz",".wia",".ciso",".pbp",".elf",".exe",".xex",".xbe",".wad",".zso",".dax"}
+RATES = {"rvz":(.20,.65),"cd":(.25,.55),"gdi":(.25,.55),"ps2dvd":(.20,.55),"cso":(.15,.55)}
+CUE_FILE = re.compile(r'^\s*FILE\s+(?:"([^"]+)"|(.+?))\s+(\S+)\s*$', re.I)
+def norm(s): return re.sub(r"[^a-z0-9]", "", s.casefold())
+def gib(n): return f"{n/GIB:.2f} Gio"
+def linked(p):
+    try:
+        s=p.lstat()
+        return p.is_symlink() or bool(getattr(s,"st_file_attributes",0) & 0x400)
+    except OSError: return True
+def inside(p, parent):
+    try: p.relative_to(parent); return True
+    except ValueError: return False
+def check_roots(src,out):
+    src=Path(src).expanduser().resolve(); out=Path(out).expanduser().resolve()
+    if not src.is_dir(): raise ValueError("Le dossier source n'existe pas.")
+    if inside(out,src) or inside(src,out): raise ValueError("Choisir deux dossiers séparés, sans inclusion de l'un dans l'autre.")
+    return src,out
+def safe_output(root, target):
+    if not inside(target.resolve(), root.resolve()): raise ValueError("Destination hors dossier de sortie.")
+    for p in (target,*target.parents):
+        if p==root.parent: break
+        if p.exists() and linked(p): raise ValueError("Lien symbolique / jonction dans la destination.")
+def path_hint(path,root):
+    folders=(root.name,*path.relative_to(root).parts[:-1])
+    if any(norm(x) in ALIASES["switch2"] for x in folders): return "switch2"
+    for x in reversed(folders):
+        for k,vals in ALIASES.items():
+            if norm(x) in vals: return k
+    return "?"
+def iso_hint(path):
+    """Identifie les en-têtes Nintendo et le répertoire racine ISO9660 (2048 octets)."""
+    try:
+        with path.open("rb") as f:
+            h=f.read(32)
+            if h[24:28]==bytes.fromhex("5d1c9ea3"): return "wii"
+            if h[28:32]==bytes.fromhex("c2339f3d"): return "gc"
+            f.seek(16*2048); pvd=f.read(2048)
+            if pvd[:6]!=b'\x01CD001': return "?"
+            rec=pvd[156:190]; extent=int.from_bytes(rec[2:6],"little"); length=int.from_bytes(rec[10:14],"little")
+            if not (0<length<=8*1024*1024): return "?"
+            f.seek(extent*2048); buf=f.read(length); i=0; entries={}
+            while i<len(buf):
+                n=buf[i]
+                if not n: i=(i//2048+1)*2048; continue
+                r=buf[i:i+n]; i+=n
+                if len(r)<34: continue
+                name=r[33:33+r[32]].decode("ascii","ignore").upper().split(";")[0]
+                entries[name]=(int.from_bytes(r[2:6],"little"),int.from_bytes(r[10:14],"little"))
+            if "PSP_GAME" in entries or "UMD_DATA.BIN" in entries: return "psp"
+            if "SYSTEM.CNF" in entries:
+                a,n=entries["SYSTEM.CNF"]; f.seek(a*2048); data=f.read(min(n,65536)).upper()
+                if re.search(rb"\bBOOT2\s*=",data): return "ps2"
+                if re.search(rb"\bBOOT\s*=",data): return "ps1"
+            if "PS3_GAME" in entries: return "ps3"
+    except (OSError,ValueError,IndexError): pass
+    return "?"
+def textfile(p):
+    if p.stat().st_size>2*1024*1024: raise ValueError("Descripteur trop volumineux")
+    b=p.read_bytes()
+    try: return b.decode("utf-8-sig")
+    except UnicodeDecodeError: return b.decode("cp1252")
+def reference(base,name,root):
+    # Les descripteurs provenant de Windows utilisent souvent des antislashs.
+    name=name.replace("\\","/")
+    if Path(name).is_absolute() or re.match(r"^[A-Za-z]:",name): raise ValueError("Référence absolue non autorisée")
+    p=base / name
+    if not inside(p.resolve(),root) or not p.is_file(): raise ValueError("Piste absente ou hors source : "+name)
+    if any(linked(q) for q in (p,*p.parents) if inside(q,root)): raise ValueError("Lien interdit : "+name)
+    return p.resolve()
+def descriptor(p,root):
+    lines=textfile(p).splitlines(); refs=[]
+    if p.suffix.lower()==".cue":
+        for line in lines:
+            if re.match(r"^\s*FILE\b",line,re.I):
+                m=CUE_FILE.match(line)
+                if not m: raise ValueError("Ligne FILE non reconnue")
+                if m[3].upper()!="BINARY": raise ValueError("Piste non BINARY : conversion manuelle")
+                q=reference(p.parent,m[1] or m[2],root)
+                if q.suffix.lower() not in {".bin",".img",".iso"}: raise ValueError("Format piste non reconnu")
+                refs.append(q)
+        if not refs or not any(re.match(r"^\s*TRACK\b",l,re.I) for l in lines): raise ValueError("CUE sans piste")
+    else:
+        import shlex
+        lines=[l.strip() for l in lines if l.strip()]
+        if not lines or int(lines[0])!=len(lines)-1: raise ValueError("Nombre de pistes GDI incohérent")
+        for l in lines[1:]:
+            a=shlex.split(l,posix=True)
+            if len(a)!=6: raise ValueError("Ligne GDI non reconnue")
+            refs.append(reference(p.parent,a[4],root))
+    if len(set(refs))!=len(refs): raise ValueError("Piste déclarée plusieurs fois")
+    return refs
+
+
+def descriptor_signature(p):
+    """Compare la géométrie des pistes indépendamment des noms de fichiers."""
+    lines=[x.strip() for x in textfile(p).splitlines() if x.strip()]
+    if p.suffix.lower()==".gdi":
+        import shlex
+        rows=[shlex.split(x,posix=True) for x in lines[1:]]
+        return (int(lines[0]), tuple(tuple(int(row[i]) for i in (0,1,2,3,5)) for row in rows))
+    result=[]
+    for line in lines:
+        match=CUE_FILE.match(line)
+        if match: result.append(("FILE",match[3].upper()))
+        else: result.append(tuple(line.split()))
+    return tuple(tuple(x.upper() for x in row) for row in result)
+
+@dataclass
+class Entry:
+    path: str
+    system: str
+    size: int
+    status: str
+    method: str=""
+    note: str=""
+    refs: list[str]=field(default_factory=list)
+    bundle_bytes: int=0
+    target: str=""
+    digest: str=""
+    titles: dict[str,str]=field(default_factory=dict)
+    def effective(self): return self.bundle_bytes or self.size
+
+def scan(root, stop=lambda:False, say=lambda s:None, ps2=False, duplicates=False, wiiu=False, switch=False):
+    root=Path(root).resolve(); files=[]; warnings=[]
+    for dp,dirs,names in os.walk(root,followlinks=False,onerror=lambda e:warnings.append(str(e))):
+        if stop(): raise InterruptedError("Audit annulé")
+        folder=Path(dp); dirs[:]=sorted([d for d in dirs if not linked(folder/d)])
+        for n in sorted(names):
+            p=folder/n
+            try:
+                if linked(p) or not stat.S_ISREG(p.stat().st_mode): continue
+                files.append((p,p.stat().st_size))
+            except OSError as e: warnings.append(str(e))
+    say(f"{len(files)} fichiers trouvés. Analyse des descripteurs…")
+    members, plans, reasons = nt.collect_wii(root,files,stop,warnings)
+    sizes=dict(files); refs_map={}; invalid={}; owners=defaultdict(list); playlists=set()
+    for p,_ in files:
+        if stop(): raise InterruptedError("Audit annulé")
+        ext=p.suffix.lower()
+        if p in members: continue
+        if ext in {".cue",".gdi"}:
+            try:
+                refs_map[p]=descriptor(p,root)
+                for q in refs_map[p]: owners[q].append(p)
+            except (OSError,ValueError) as e: invalid[p]=str(e)
+        if ext in {".m3u",".m3u8"}:
+            try:
+                for l in textfile(p).splitlines():
+                    l=l.strip()
+                    if l and not l.startswith("#"): playlists.add(reference(p.parent,l,root))
+            except (OSError,ValueError) as e:
+                warnings.append(f"{p.relative_to(root)} : {e}. Playlist non modifiée.")
+    entries=[]
+    for p,size in files:
+        if stop(): raise InterruptedError("Audit annulé")
+        rel=p.relative_to(root); ext=p.suffix.lower(); hint=path_hint(p,root); sysid=hint
+        if p in members:
+            e=Entry(str(rel),"wiiu",size,"interne",note="Composant Wii U")
+            if p in plans:
+                mapping, total, target=plans[p]
+                e.titles=mapping
+                e.bundle_bytes=total
+                e.note="WUA proposé — " + " + ".join(mapping.values())
+                if wiiu:
+                    e.method="wua"
+                    e.status="auto"
+                    e.target=target
+                else:
+                    e.status="pilote"
+            elif p in reasons:
+                e.note=reasons[p]
+                if not e.note.startswith("Associé"): e.status="manuel"
+            entries.append(e)
+            continue
+        if hint=="switch2" or ext==".nup" or (ext in {".xci",".nsp",".nsz",".xcz"} and re.search(r"(?i)\bswitch[ _-]*2\b",p.stem)):
+            entries.append(Entry(str(rel),"switch2",size,"conserver",note="Switch 2 hors conversion, diagnostic USB possible"))
+            continue
+        ext_hint=EXT_HINT.get(ext,"?")
+        if ext_hint!="?" and hint!="?" and ext_hint!=hint:
+            # Un fichier image interne ne doit pas être interprété comme une ROM.
+            entries.append(Entry(str(rel),hint,size,"manuel",note="Extension et dossier contradictoires")); continue
+        if sysid=="?": sysid=ext_hint
+        e=Entry(str(rel),sysid,size,"conserver")
+        # Fichiers internes de jeux installés, y compris les .bin et .iso.
+        parts={x.casefold() for x in (root.name,*rel.parts[:-1])}
+        if parts & {"ps3_game","usrdir","ps3_update","psp_game","sce_sys","sce_module","romfs","exefs","dev_hdd0","dev_flash","shadercache","mlc01"} or (sysid=="wiiu" and parts & {"code","content","meta"}):
+            e.status="interne"; e.note="Fichier interne d'un jeu ou de l'émulateur ; ne pas convertir isolément."
+        elif p in owners:
+            e.status="piste"; e.note="Piste référencée par "+", ".join(str(x.relative_to(root)) for x in owners[p])
+        elif ext in {".m3u",".m3u8"}:
+            e.status="manuel"; e.note="Playlist multi-disques : conserver et traiter les références ensemble."
+        elif p in invalid:
+            e.status="manuel"; e.note=invalid[p]
+        elif p in playlists:
+            e.status="manuel"; e.note="Référencé dans une playlist : conversion manuelle pour conserver l'organisation."
+        elif ext in OPT:
+            e.status="optimise"; e.note="Déjà compressé ; compatibilité de la variante à confirmer avec l'émulateur."
+        elif ext in {".nsp",".xci",".nsz",".xcz",".wud"}:
+            try:
+                if ext in {".nsz",".xcz"}:
+                    n=nt.inspect_switch(p)
+                    e.status="optimise"
+                    e.note=f"{n} entrée(s) NCZ par blocs, fonctionnement à tester sous Eden"
+                else:
+                    if ext==".wud":
+                        if not nt.is_wud(p): raise ValueError("En-tête WUD absent ou taille invalide")
+                        method, enabled="wux",wiiu
+                    else:
+                        method, enabled=nt.switch_method(p,root),switch
+                    e.note=nt.PROFILES[method]+" — essai sur la console conseillé"
+                    if enabled: e.method=method
+                    else: e.status="pilote"
+            except (OSError,ValueError) as exc:
+                e.status="manuel"
+                e.note=str(exc)
+        elif ext==".iso" or ext==".gcm":
+            magic=iso_hint(p)
+            if magic!="?" and sysid!="?" and sysid!=magic:
+                e.status="manuel"; e.note=f"En-tête {NAMES[magic]} différent du dossier {NAMES[sysid]}"
+            else:
+                if magic!="?": e.system=magic
+                if magic in {"gc","wii"}: e.method="rvz"
+                elif magic=="psp": e.method="cso"
+                elif magic=="ps2" and ps2 and size>900*1024**2: e.method="ps2dvd"; e.note="Pilote PS2 : CHD DVD zlib, test NetherSX2 obligatoire."
+                elif magic=="ps2": e.status="manuel"; e.note="PS2 : mode pilote DVD uniquement (>900 Mio) ; vérifier NetherSX2."
+                else: e.status="manuel"; e.note="ISO non identifié de manière sûre ou conversion non prise en charge."
+        elif ext in {".cue",".gdi"}:
+            refs=refs_map.get(p,[])
+            e.refs=[str(q.relative_to(root)) for q in refs]
+            e.bundle_bytes=size+sum(sizes.get(q,0) for q in refs)
+            if any(len(owners[q])!=1 or q in playlists for q in refs):
+                e.status="manuel"; e.note="Pistes partagées ou référencées dans une playlist."
+            elif sysid in CD_SYSTEMS:
+                if ext==".gdi" and sysid=="dc": e.method="gdi"
+                elif ext==".cue" and sysid not in {"ps2","dc"}: e.method="cd"
+                else: e.status="manuel"; e.note="CD PS2 ou Dreamcast CUE : traiter manuellement selon la compatibilité."
+            else: e.status="manuel"; e.note="Console CD non identifiée ; placer le jeu dans un dossier explicite."
+        elif ext in {".wbfs",".gcz",".wia",".ciso",".cdi",".ccd",".img",".mds",".mdf",".bin"}:
+            e.status="manuel"; e.note="Format potentiellement complexe ou déjà réduit ; conservation prudente sans conversion."
+        elif sysid=="wiiu":
+            e.status="manuel"; e.note="WUA via Cemu Title Manager, vérifier Cemu Android et DLC/mises à jour."
+        elif sysid=="switch":
+            e.status="manuel"; e.note="Conserver NSP/XCI ; NSZ/XCZ dépend de la version Eden et de la compression bloc."
+        elif sysid in {"ps3","vita","xbox","xbox360"}:
+            e.status="conserver"; e.note="Conserver le format pour la compatibilité."
+        elif ext in {".zip",".7z",".rar"}:
+            e.status="manuel"; e.note="Archive : ne pas recomprimer ni extraire automatiquement (arcade/ROMs multiples)."
+        elif ext not in GAME_EXT:
+            e.status="annexe"; e.note="Autre fichier (sauvegarde, BIOS, image, documentation, etc.)."
+        if e.method:
+            e.status="auto"; extout={"rvz":".rvz","cso":".cso","cd":".chd","gdi":".chd","ps2dvd":".chd","wux":".wux","nsz":".nsz","xcz":".xcz"}[e.method]
+            e.target=str(rel.with_suffix(extout))
+        entries.append(e)
+    collisions=defaultdict(list)
+    for e in entries:
+        if e.method: collisions[e.target.casefold()].append(e)
+    existing={e.path.casefold() for e in entries}
+    for path,group in collisions.items():
+        if len(group)>1 or path in existing:
+            for e in group: e.status="manuel"; e.note="Collision de nom de sortie"; e.method=""; e.target=""
+    if duplicates:
+        same=defaultdict(list)
+        for e in entries:
+            if not e.refs and not e.titles and Path(e.path).suffix.lower() in GAME_EXT- {".cue",".gdi",".m3u",".m3u8",".rap",".rif"} and e.size and e.status not in {"interne","piste","annexe"}:
+                same[e.size].append(e)
+        for group in same.values():
+            if len(group)>1:
+                for e in group:
+                    try: e.digest=sha([root/e.path],stop)
+                    except OSError as exc: warnings.append(f"{e.path} : {exc}")
+                    if stop(): raise InterruptedError("Audit annulé")
+        by_hash=defaultdict(list)
+        for e in entries:
+            if e.digest: by_hash[e.digest].append(e)
+        for group in by_hash.values():
+            if len(group)>1:
+                for e in group: e.note += " | Doublon exact : "+", ".join(x.path for x in group if x is not e)
+    return entries,warnings
+
+def sha(paths,stop=lambda:False):
+    h=hashlib.sha256()
+    for p in paths:
+        with p.open("rb") as f:
+            while b:=f.read(4*1024*1024):
+                if stop(): raise InterruptedError("Annulé")
+                h.update(b)
+    return h.hexdigest()
+def summarize(entries):
+    counts=Counter(e.status for e in entries); systems=defaultdict(int)
+    for e in entries: systems[NAMES.get(e.system,e.system)]+=e.size
+    auto=[e for e in entries if e.method]
+    legacy=[e for e in auto if e.method in RATES]
+    low=sum(int(e.effective()*RATES[e.method][0]) for e in legacy); high=sum(int(e.effective()*RATES[e.method][1]) for e in legacy)
+    return dict(profiles=dict(Counter(e.method for e in auto)),total_bytes=sum(e.size for e in entries),files=len(entries),counts=dict(counts),console_bytes=dict(sorted(systems.items())),auto_jobs=len(auto),auto_input_bytes=sum(e.effective() for e in auto),estimated_saving_low=low,estimated_saving_high=high)
+def csvsafe(v):
+    if isinstance(v,str) and (v.lstrip()[:1] in {"=","+","-","@"} or v[:1] in {"\t","\r","\n"}): return "'"+v
+    return v
+def save_reports(out,root,entries,warnings):
+    out.mkdir(parents=True,exist_ok=True)
+    tag=time.strftime("%Y%m%d-%H%M%S")+"-"+uuid.uuid4().hex[:6]
+    j=out/f"audit-{tag}.json"; c=out/f"audit-{tag}.csv"
+    j.write_text(json.dumps({"version":VERSION,"source":str(root),"summary":summarize(entries),"warnings":warnings,"entries":[asdict(e) for e in entries]},ensure_ascii=False,indent=2),encoding="utf-8")
+    fields=["path","system","size","status","method","note","refs","bundle_bytes","target","digest","titles"]
+    with c.open("w",encoding="utf-8-sig",newline="") as f:
+        w=csv.DictWriter(f,fieldnames=fields,delimiter=";"); w.writeheader()
+        for e in entries:
+            row=asdict(e); row["refs"]=" | ".join(e.refs); w.writerow({k:csvsafe(v) for k,v in row.items()})
+    return j,c
+def find_tool(k,override=""):
+    if override:
+        p=Path(override).expanduser()
+        if p.is_file(): return str(p.resolve())
+        return None
+    for name in TOOLS[k]:
+        for parent in (BASE/"tools",BASE/"tools"/k,BASE):
+            p=parent/name
+            if p.is_file(): return str(p.resolve())
+        p=shutil.which(name)
+        if p: return p
+    if (BASE/"tools").is_dir():
+        for name in TOOLS[k]:
+            for p in (BASE/"tools").rglob(name):
+                if p.is_file(): return str(p.resolve())
+    return None
+
+def run(cmd,log,stop,cwd=None,private=False):
+    if stop(): raise InterruptedError("Annulé")
+    log.write("\n$ "+subprocess.list2cmdline([str(x) for x in cmd])+"\n"); log.flush()
+    proc=subprocess.Popen([str(x) for x in cmd],cwd=cwd,stdout=subprocess.DEVNULL if private else log,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL,
+                          creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+    try:
+        while proc.poll() is None:
+            if stop(): raise InterruptedError("Conversion annulée")
+            time.sleep(.25)
+        if proc.returncode:
+            if private: raise RuntimeError(f"NSZ (code {proc.returncode}). Vérifier la configuration locale, le format et la version de NSZ. Sortie détaillée non enregistrée.")
+            raise RuntimeError(f"Outil externe : code {proc.returncode}")
+    finally:
+        if proc.poll() is None:
+            if os.name=="nt":
+                try:
+                    taskkill=Path(os.environ["SystemRoot"])/"System32"/"taskkill.exe"
+                    subprocess.run([str(taskkill),"/PID",str(proc.pid),"/T","/F"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=8)
+                except (KeyError, OSError, subprocess.SubprocessError): pass
+            if proc.poll() is None: proc.terminate()
+            try: proc.wait(timeout=5)
+            except subprocess.TimeoutExpired: proc.kill(); proc.wait()
+
+def convert_one(e,root,out,tools,stop,log):
+    root=Path(root).resolve(); out=Path(out).resolve()
+    src=root/e.path; dest=out/"convertis"/e.target
+    safe_output(out,dest)
+    if dest.exists(): return "existe",0,"Sortie existante conservée (non revérifiée)."
+    if not inside(src.resolve(),root) or any(linked(q) for q in (src,*src.parents) if inside(q,root)) or not src.is_file() or src.stat().st_size!=e.size: raise ValueError("Source modifiée depuis l'audit.")
+    if e.refs:
+        current=descriptor(src,root)
+        if [str(q.relative_to(root)) for q in current]!=e.refs or src.stat().st_size+sum(q.stat().st_size for q in current)!=e.bundle_bytes: raise ValueError("Descripteur ou pistes modifiés depuis l'audit.")
+    if e.method in nt.NINTENDO:
+        return convert_nintendo(e,root,src,dest,tools,stop,log)
+    k={"rvz":"dolphin","cso":"maxcso","cd":"chdman","gdi":"chdman","ps2dvd":"chdman"}[e.method]
+    tool=tools.get(k)
+    if not tool: return "outil absent",0,k
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    # Espace conservateur : résultat + image restaurée + marge. Pas de suppression d'originaux.
+    if shutil.disk_usage(dest.parent).free < 2*e.effective()+256*1024**2: return "espace insuffisant",0,"Prévoir jusqu'à deux fois la taille du jeu + 256 Mio."
+    with tempfile.TemporaryDirectory(prefix=".retroid-",dir=dest.parent) as temp:
+        t=Path(temp); result=t/("result"+dest.suffix); restored=t/"restore.iso"
+        source_paths=[src,*[root/p for p in e.refs]]
+        before=sha(source_paths,stop)
+        if e.method=="rvz":
+            run([tool,"convert","-u",t/"dolphin-user","-i",src,"-o",result,"-f","rvz","-b","131072","-c","zstd","-l","5"],log,stop)
+            run([tool,"convert","-u",t/"dolphin-user","-i",result,"-o",restored,"-f","iso"],log,stop)
+            if sha([restored],stop)!=before: raise ValueError("ISO restaurée différente (SHA-256)")
+            verification="SHA-256 ISO identique"
+        elif e.method=="cso":
+            run([tool,"--format=cso1","--block=2048",src,"-o",result],log,stop)
+            run([tool,"--decompress",result,"-o",restored],log,stop)
+            if sha([restored],stop)!=before: raise ValueError("ISO restaurée différente (SHA-256)")
+            verification="SHA-256 ISO identique"
+        elif e.method=="ps2dvd":
+            run([tool,"createdvd","-c","zlib","-i",src,"-o",result],log,stop)
+            run([tool,"verify","-i",result],log,stop)
+            run([tool,"extractdvd","-i",result,"-o",restored],log,stop)
+            if sha([restored],stop)!=before: raise ValueError("ISO restaurée différente (SHA-256)")
+            verification="CHD verify + SHA-256 ISO identique ; essai NetherSX2 requis"
+        else:
+            run([tool,"createcd","-c","cdlz,cdzl,cdfl","-i",src,"-o",result],log,stop)
+            run([tool,"verify","-i",result],log,stop)
+            desc=t/("restore.gdi" if e.method=="gdi" else "restore.cue")
+            args=[tool,"extractcd","-i",result,"-o",desc]
+            if e.method=="cd":
+                args+=["-ob",t/"restore.bin"]
+                if len(e.refs)>1: args+=["-sb"]
+            else: args+=["-sb"]
+            run(args,log,stop)
+            restored_refs=descriptor(desc,t)
+            if descriptor_signature(src)!=descriptor_signature(desc):
+                raise ValueError("Structure des pistes restaurées différente ; conversion manuelle.")
+            if len(restored_refs)!=len(e.refs) or any(
+                sha([a],stop)!=sha([b],stop) for a,b in zip(restored_refs,source_paths[1:])
+            ): raise ValueError("Pistes restaurées différentes ; traitement manuel requis.")
+            verification="CHD verify + SHA-256 de chaque piste + géométrie CUE/GDI identiques (noms de fichiers exclus)"
+        if not result.is_file() or not result.stat().st_size: raise ValueError("Sortie manquante ou vide.")
+        if sha(source_paths,stop)!=before: raise ValueError("Sources modifiées pendant conversion.")
+        return publish(e,result,dest,verification,stop)
+
+def convert_nintendo(e,root,src,dest,tools,stop,log):
+    kind=e.method
+    required={"wua":"zarchive","wux":None,"nsz":"nsz","xcz":"nsz"}[kind]
+    tool=tools.get(required)
+    if required and not tool: return "outil absent",0,required
+    if tool: tool=str(Path(tool).resolve())
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    capacity=nt.SIZES[kind]*e.effective()+512*1024**2
+    if shutil.disk_usage(dest.parent).free<capacity:
+        return "espace insuffisant",0,"Espace libre requis "+gib(capacity)
+    def call(args,where):
+        run(args,log,stop,cwd=where,private=kind in {"nsz","xcz"})
+    with tempfile.TemporaryDirectory(prefix=".retroid-",dir=dest.parent) as temp:
+        t=Path(temp).resolve()
+        result=t/("result"+dest.suffix)
+        if kind=="wua":
+            if not e.titles: raise ValueError("Aucun composant Wii U")
+            verification=nt.make_wua(root,e.titles,e.effective(),t,result,tool,call,stop)
+        elif kind=="wux":
+            verification=nt.make_wux(src,result,stop)
+        else:
+            verification=nt.make_switch(root,src,t,result,tool,call,stop)
+        nt.checked(result,t)
+        if not result.stat().st_size: raise ValueError("Résultat vide")
+        return publish(e,result,dest,verification,stop)
+
+def publish(e,result,dest,verification,stop):
+    n=result.stat().st_size
+    if n>=e.effective(): return "sans gain",0,"Fichier converti non conservé : aucune économie."
+    # Publication sans écraser un fichier existant : lien atomique si permis, sinon mode exclusif.
+    if stop(): raise InterruptedError("Annulé")
+    try:
+        os.link(result,dest)
+    except FileExistsError: return "existe",0,"Destination créée entre-temps."
+    except OSError:
+        if os.name=="nt":
+            # Sur un même volume Windows, rename échoue si le nom existe déjà.
+            try: os.rename(result,dest)
+            except FileExistsError: return "existe",0,"Destination créée entre-temps"
+            return "converti",e.effective()-n,verification
+        created=False
+        try:
+            with dest.open("xb") as f:
+                created=True
+                with result.open("rb") as inp:
+                    shutil.copyfileobj(inp,f,4*1024*1024)
+            if sha([dest],stop)!=sha([result],stop): raise ValueError("Copie de sortie différente")
+        except FileExistsError: return "existe",0,"Destination créée entre-temps."
+        except BaseException:
+            if created: dest.unlink(missing_ok=True)
+            raise
+    return "converti",e.effective()-n,verification
+
+def execute(root,out,entries,tools,stop=lambda:False,say=print,limit=0):
+    root,out=check_roots(root,out); out.mkdir(parents=True,exist_ok=True)
+    jobs=[e for e in entries if e.method and e.status=="auto"]
+    if limit: jobs=[e for e in jobs if not (out/"convertis"/e.target).exists()][:limit]
+    tag=time.strftime("%Y%m%d-%H%M%S")+"-"+uuid.uuid4().hex[:6]
+    logfile=out/f"conversion-{tag}.log"; resultfile=out/f"conversion-{tag}.csv"; results=[]
+    with logfile.open("w",encoding="utf-8") as log, resultfile.open("w",encoding="utf-8-sig",newline="") as f:
+        w=csv.writer(f,delimiter=";"); w.writerow(["source","destination","statut","gain_octets","verification"]); f.flush()
+        for i,e in enumerate(jobs,1):
+            if stop(): break
+            say(f"[{i}/{len(jobs)}] {e.path}")
+            try: status,gain,note=convert_one(e,root,out,tools,stop,log)
+            except InterruptedError: status,gain,note="annule",0,"Annulation : original intact."
+            except Exception as exc: status,gain,note="erreur",0,str(exc)
+            row=[e.path,e.target,status,gain,note]
+            w.writerow([csvsafe(x) for x in row]); f.flush(); results.append(row)
+            say(f"  {status} — {gib(gain)} — {note}")
+            if status=="annule": break
+    say(f"Résultats dans {resultfile}. Gain des sorties vérifiées {gib(sum(r[3] for r in results))}.")
+    if not results: say("Aucun nouveau fichier éligible. Voir le filtre et les sorties déjà présentes.")
+    return results
+
+def print_summary(s,say=print):
+    say(f"{s['files']} fichiers physiques – {gib(s['total_bytes'])} ({s['total_bytes']/1e9:.2f} Go)")
+    for k,v in s["console_bytes"].items(): say(f"  {k} : {gib(v)}")
+    say(f"{s['auto_jobs']} conversions proposées, {gib(s['auto_input_bytes'])} de sources.")
+    say("Formats activés — "+str(s["profiles"]))
+    say("Les gains seront mesurés après contrôle. Aucune estimation Wii U ou Switch.")
+    say("Statuts : "+", ".join(f"{k}={v}" for k,v in s["counts"].items()))
+
+def gui():
+    import interface
+    interface.show(sys.modules[__name__])
+
+def main():
+    if len(sys.argv)==1: gui(); return
+    if sys.argv[1]=="conseils":
+        import atelier
+        return atelier.cli(sys.modules[__name__],sys.argv[2:])
+    ap=argparse.ArgumentParser(description=__doc__,epilog="Recommandations par jeu : retroid_audit.py conseils --help"); ap.add_argument("action",choices=["audit","convert"]); ap.add_argument("--source",required=True); ap.add_argument("--sortie",required=True)
+    ap.add_argument("--console",choices=list(ALIASES),help="Limiter les conversions à une console"); ap.add_argument("--ps2-pilote",action="store_true"); ap.add_argument("--doublons",action="store_true"); ap.add_argument("--limite",type=int,default=0); ap.add_argument("--oui",action="store_true")
+    ap.add_argument("--wiiu",action="store_true",help="Autoriser WUA et WUX")
+    ap.add_argument("--switch",action="store_true",help="Autoriser NSZ et XCZ par blocs")
+    ap.add_argument("--lot-teste",action="store_true",help="Autoriser plusieurs essais Nintendo après validation sur console")
+    ap.add_argument("--format",choices=list(nt.NINTENDO),help="Limiter la conversion à un format Nintendo")
+    for k in TOOLS:
+        if k!="adb": ap.add_argument("--"+k,default="")
+    a=ap.parse_args(); root,out=check_roots(a.source,a.sortie)
+    if a.limite<0: ap.error("--limite doit être positive ou nulle")
+    es,ws=scan(root,lambda:False,print,a.ps2_pilote,a.doublons,a.wiiu,a.switch); j,c=save_reports(out,root,es,ws)
+    print_summary(summarize(es)); print("Rapports :",j,c)
+    import atelier
+    module=sys.modules[__name__]
+    raw=atelier.ids.entries(module,es,root,out,lambda:False)
+    atelier.build(module,raw,out)
+    if a.action=="convert":
+        if not a.oui: print("Audit uniquement : ajouter --oui pour autoriser la conversion."); return
+        toolpaths={k:find_tool(k,getattr(a,k)) for k in TOOLS if k!="adb"}
+        jobs=[e for e in es if e.method and (not a.console or e.system==a.console) and (not a.format or e.method==a.format)]
+        if any(e.method in nt.NINTENDO for e in jobs) and a.limite!=1 and not a.lot_teste:
+            ap.error("Pour Nintendo, utiliser --limite 1 ou --lot-teste après essai sur console.")
+        results=execute(root,out,jobs,toolpaths,limit=a.limite)
+        expanded=atelier.export_after(module,out,raw,results)
+        if len(expanded)>len(raw): atelier.build(module,expanded,out)
+        if any(r[2] not in {"converti","existe","sans gain"} for r in results):
+            sys.exit(2)
+if __name__=="__main__":
+    try: main()
+    except KeyboardInterrupt: print("\nAnnulé.",file=sys.stderr); sys.exit(130)
+    except Exception as e: print("Erreur :",e,file=sys.stderr); sys.exit(1)

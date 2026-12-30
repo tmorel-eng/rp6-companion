@@ -1,0 +1,122 @@
+import io, json, os, tempfile, unittest, zlib
+from pathlib import Path
+from unittest.mock import patch
+import retroid_audit as r
+
+class AuditTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.root=Path(self.tmp.name)/"ROMs"; self.root.mkdir()
+        self.out=Path(self.tmp.name)/"output"
+    def tearDown(self): self.tmp.cleanup()
+    def file(self,name,blob):
+        p=self.root/name; p.parent.mkdir(parents=True,exist_ok=True); p.write_bytes(blob); return p
+    def gc(self,name="GameCube/Mario.iso"):
+        return self.file(name,b"\x00"*28+bytes.fromhex("c2339f3d")+b"\x00"*20000)
+    def psp(self):
+        b=bytearray(19*2048); loc=16*2048; b[loc:loc+6]=b"\x01CD001"
+        b[loc+156+2:loc+156+6]=(17).to_bytes(4,"little")
+        b[loc+156+10:loc+156+14]=(2048).to_bytes(4,"little")
+        off=17*2048; b[off]=42; b[off+32]=8; b[off+33:off+41]=b"PSP_GAME"
+        return self.file("PSP/Example.iso",b)
+    def cue(self):
+        self.file("PS1/Example.bin",b"\0"*2352*3)
+        return self.file("PS1/Example.cue",b'FILE "Example.bin" BINARY\n TRACK 01 MODE1/2352\n INDEX 01 00:00:00\n')
+    def entries(self,**kwargs): return {e.path:e for e in r.scan(self.root,**kwargs)[0]}
+    def test_magic(self):
+        self.gc(); self.psp()
+        self.file("Wii/Incorrect.iso",b"fake")
+        e=self.entries()
+        self.assertEqual(e[str(Path("GameCube/Mario.iso"))].method,"rvz")
+        self.assertEqual(e[str(Path("PSP/Example.iso"))].method,"cso")
+        self.assertEqual(e[str(Path("Wii/Incorrect.iso"))].status,"manuel")
+    def test_cue(self):
+        self.cue(); e=self.entries()
+        self.assertEqual(e[str(Path("PS1/Example.cue"))].method,"cd")
+        self.assertEqual(e[str(Path("PS1/Example.bin"))].status,"piste")
+        self.file("PS1/Collection.m3u",b"Example.cue\n")
+        self.assertEqual(self.entries()[str(Path("PS1/Example.cue"))].status,"manuel")
+    def test_gdi_eligible(self):
+        self.file("Dreamcast/track01.bin",b"x"*2352)
+        self.file("Dreamcast/Test.gdi",b"1\n1 0 4 2352 track01.bin 0\n")
+        self.assertEqual(self.entries()[str(Path("Dreamcast/Test.gdi"))].method,"gdi")
+    def test_signature(self):
+        src=self.cue()
+        dest=self.file("PS1/Restored.cue",b'FILE "Other.bin" BINARY\n TRACK 01 MODE1/2352\n INDEX 01 00:00:00\n')
+        self.assertEqual(r.descriptor_signature(src),r.descriptor_signature(dest))
+        dest.write_text('FILE "Other.bin" BINARY\n TRACK 01 MODE1/2352\n INDEX 01 00:02:00\n')
+        self.assertNotEqual(r.descriptor_signature(src),r.descriptor_signature(dest))
+    def test_manual(self):
+        for name in ("Switch/A.nsp","PS3/B.pkg","WiiU/C.wud","Wii/D.wbfs","PS1/E.chd"):
+            self.file(name,b"fake")
+        self.assertFalse(any(e.method for e in self.entries().values()))
+    def test_duplicate(self):
+        self.file("GBA/A.gba",b"x"); self.file("GBA/B.gba",b"x")
+        self.assertTrue(all("Doublon exact" in e.note for e in self.entries(duplicates=True).values()))
+    def test_collision(self):
+        self.gc("GameCube/a.iso"); self.gc("GameCube/a.gcm")
+        self.assertTrue(all(e.status=="manuel" for e in self.entries().values()))
+    def test_disjoint(self):
+        with self.assertRaises(ValueError): r.check_roots(self.root,self.root/"out")
+    def test_reports(self):
+        self.gc(); e,w=r.scan(self.root)
+        j,c=r.save_reports(self.out,self.root,e,w)
+        self.assertEqual(json.loads(j.read_text())["summary"]["auto_jobs"],1)
+        self.assertIn("rvz",c.read_text(encoding="utf-8-sig"))
+    def fake_run(self,cmd,log,stop):
+        src=Path(cmd[cmd.index("-i")+1]); dest=Path(cmd[cmd.index("-o")+1])
+        if cmd[cmd.index("-f")+1]=="rvz": dest.write_bytes(zlib.compress(src.read_bytes()))
+        else: dest.write_bytes(zlib.decompress(src.read_bytes()))
+    def test_success_and_no_overwrite(self):
+        src=self.gc(); original=src.read_bytes(); e=r.scan(self.root)[0][0]
+        with patch.object(r,"run",side_effect=self.fake_run):
+            status,gain,note=r.convert_one(e,self.root,self.out,{"dolphin":"dummy"},lambda:False,io.StringIO())
+            self.assertEqual(status,"converti"); self.assertGreater(gain,0)
+            target=self.out/"convertis"/e.target
+            self.assertEqual(zlib.decompress(target.read_bytes()),original)
+            target.write_bytes(b"existing")
+            self.assertEqual(r.convert_one(e,self.root,self.out,{"dolphin":"dummy"},lambda:False,io.StringIO())[0],"existe")
+            self.assertEqual(target.read_bytes(),b"existing")
+        self.assertEqual(src.read_bytes(),original)
+    def test_mismatch_unpublished(self):
+        src=self.gc(); original=src.read_bytes(); e=r.scan(self.root)[0][0]
+        def bad(cmd,log,stop):
+            self.fake_run(cmd,log,stop)
+            if cmd[-1]=="iso": Path(cmd[cmd.index("-o")+1]).write_bytes(b"broken")
+        with patch.object(r,"run",side_effect=bad):
+            with self.assertRaisesRegex(ValueError,"SHA-256"): r.convert_one(e,self.root,self.out,{"dolphin":"dummy"},lambda:False,io.StringIO())
+        self.assertFalse((self.out/"convertis"/e.target).exists())
+        self.assertEqual(src.read_bytes(),original)
+    def test_cd_metadata_rejection(self):
+        src=self.cue(); e=next(x for x in r.scan(self.root)[0] if x.method)
+        def fake(cmd,log,stop):
+            if cmd[1]=="createcd": Path(cmd[cmd.index("-o")+1]).write_bytes(b"CHD")
+            if cmd[1]=="extractcd":
+                desc=Path(cmd[cmd.index("-o")+1]); track=desc.parent/"restore.bin"
+                track.write_bytes((src.parent/"Example.bin").read_bytes())
+                desc.write_text('FILE "restore.bin" BINARY\n TRACK 01 MODE1/2352\n INDEX 01 00:02:00\n')
+        with patch.object(r,"run",side_effect=fake):
+            with self.assertRaisesRegex(ValueError,"Structure"): r.convert_one(e,self.root,self.out,{"chdman":"dummy"},lambda:False,io.StringIO())
+        self.assertFalse((self.out/"convertis"/e.target).exists())
+    def test_gdi_roundtrip(self):
+        track=self.file("Dreamcast/track01.bin",b"x"*2352)
+        self.file("Dreamcast/Test.gdi",b"1\n1 0 4 2352 track01.bin 0\n")
+        e=next(x for x in r.scan(self.root)[0] if x.method)
+        def fake(cmd,log,stop):
+            if cmd[1]=="createcd": Path(cmd[cmd.index("-o")+1]).write_bytes(b"CHD")
+            if cmd[1]=="extractcd":
+                desc=Path(cmd[cmd.index("-o")+1])
+                (desc.parent/"out01.bin").write_bytes(track.read_bytes())
+                desc.write_text("1\n1 0 4 2352 out01.bin 0\n")
+        with patch.object(r,"run",side_effect=fake):
+            self.assertEqual(r.convert_one(e,self.root,self.out,{"chdman":"dummy"},lambda:False,io.StringIO())[0],"converti")
+    def test_tool_missing(self):
+        self.gc(); e=r.scan(self.root)[0][0]
+        self.assertEqual(r.convert_one(e,self.root,self.out,{},lambda:False,io.StringIO())[0],"outil absent")
+    def test_symlink(self):
+        self.gc()
+        try: (self.root/"link.iso").symlink_to(self.root/"GameCube/Mario.iso")
+        except OSError: self.skipTest("Création de liens non autorisée")
+        self.assertEqual(len(r.scan(self.root)[0]),1)
+
+if __name__=="__main__": unittest.main(verbosity=2)
