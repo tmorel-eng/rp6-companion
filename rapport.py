@@ -92,7 +92,39 @@ _TONES = {"Validé à la main": "ok", "À tester": "trial", "À revoir": "review
           "Incident": "alert", "À identifier": "neutral", "Complément": "neutral"}
 
 
-def _entry(game, index):
+def _version_links(rows):
+    """Liens locaux issus des seules conversions connues, sans fusion des essais."""
+    unique = {}
+    links = [[] for _ in rows]
+    for i, row in enumerate(rows):
+        key = row.get("game_key")
+        if isinstance(key, str) and re.fullmatch("[0-9a-f]{32}", key):
+            unique[key] = i if key not in unique else None
+
+    def link(i, label):
+        fmt = _h(rows[i].get("format") or "Format inconnu")
+        status = _h(rows[i].get("status") or "À identifier")
+        return f'<a class="version" href="#fiche-{i}">{label} · {fmt} · {status}</a>'
+
+    for i, row in enumerate(rows):
+        source = row.get("source_game_key")
+        key = row.get("game_key")
+        if not isinstance(source, str) or not isinstance(key, str) or unique.get(key) != i:
+            continue
+        j = unique.get(source)
+        if j is None or j == i or rows[j].get("source_game_key"):
+            continue
+        original = rows[j]
+        if row.get("kind") or original.get("kind") or not row.get("gid"):
+            continue
+        if any(original.get(k) != row.get(k) for k in ("system", "gid", "revision")):
+            continue
+        links[i].append(link(j, "Voir l’original"))
+        links[j].append(link(i, "Voir la copie convertie"))
+    return ["".join(group) for group in links]
+
+
+def _entry(game, index, versions=""):
     title = _h(game.get("title") or "Titre inconnu")
     console = _h(game.get("console") or game.get("system") or "Console inconnue")
     status = _h(game.get("status") or "À identifier")
@@ -152,7 +184,7 @@ def _entry(game, index):
         f'<div><dt>Console</dt><dd>{console} · {fmt}</dd></div>'
         f'<div><dt>Émulateur</dt><dd>{emu}</dd></div>'
         f'<div><dt>Identifiant</dt><dd>{identity_line}</dd></div></dl>'
-        f'{files}{notes}{history}<section><h3>Réglages et vérifications</h3>{advice}</section>'
+        f'{versions}{files}{notes}{history}<section><h3>Réglages et vérifications</h3>{advice}</section>'
         '<p class="footnote">Un lancement observé ne suffit pas à valider un jeu. Vérifie une partie, '
         'le son, les commandes, la sauvegarde et le rechargement sur la console.</p></article>'
     )
@@ -162,7 +194,8 @@ def _entry(game, index):
 def render(games: list[dict], refs: list[str], generated: str) -> str:
     """Génère le rapport interactif sans modifier les enregistrements ni le disque."""
     rows = [g for g in games if isinstance(g, dict)]
-    pairs = [_entry(g, i) for i, g in enumerate(rows)]
+    versions = _version_links(rows)
+    pairs = [_entry(g, i, versions[i]) for i, g in enumerate(rows)]
     links = "".join(pair[0] for pair in pairs)
     sheets = "".join(pair[1] for pair in pairs)
     sources = {}
@@ -201,7 +234,7 @@ def render(games: list[dict], refs: list[str], generated: str) -> str:
 <div class="app">
 <header>
 <div class="hero">
-<div><p class="device">Retroid Pocket 6 • 8 Go <span>v3.0</span></p>
+<div><p class="device">Retroid Pocket 6 • 8 Go <span>v3.1-dev</span></p>
 <h1>Réglages par jeu</h1></div>
 <div class="stamp"><span>Rapport local · {_h(generated)}</span>
 <button id="print" type="button" class="js-only" hidden>Imprimer la fiche</button></div>
@@ -306,6 +339,7 @@ h2{font-size:clamp(1.35rem,2.2vw,1.85rem);line-height:1.19;letter-spacing:-.035e
 .facts dt,.files dt{color:var(--sub);font-weight:570;font-size:.78rem}
 .facts dd{font-size:.92rem;font-weight:650}
 .facts small{display:block;color:var(--sub);font-weight:450;margin-top:2px}
+.version{display:block;background:var(--mint);padding:10px 14px;border-radius:8px;margin-top:8px;font-size:.88rem;font-weight:650}
 .files{font-size:.84rem;margin:10px 0}
 .files dl{display:grid;gap:8px;margin:8px 0 0;padding:10px 14px;border:1px solid var(--border);border-radius:8px}
 .notes,.history{margin-top:14px;background:#fff7e6;border-radius:8px;padding:12px 18px 12px 32px;color:#684210;font-size:.9rem}
@@ -461,6 +495,16 @@ _SCRIPT = """
     for (const select of controls) select.value = '';
     applyFilters();
     byId('query').focus();
+  });
+  byId('viewer').addEventListener('click', event => {
+    const link = event.target.closest('a.version');
+    if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const game = games[Number(link.hash.slice('#fiche-'.length))];
+    if (!game) return;
+    event.preventDefault();
+    if (game.link.hidden) byId('clear').click();
+    choose(game, true);
+    if (!mobile.matches) game.link.scrollIntoView({block: 'nearest'});
   });
   byId('back').addEventListener('click', returnToList);
   byId('print').addEventListener('click', () => window.print());

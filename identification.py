@@ -115,9 +115,12 @@ def remember(out,path,game):
 def receipt(out,path):
     try:
         p=out/"correspondances"/(receipt_id(path)+".json")
-        if not p.is_file() or p.is_symlink() or p.stat().st_size>8192: return {}
+        if nt.checked(p,out).stat().st_size>8192: return {}
         d=json.loads(p.read_text(encoding="utf-8"))
-        return d if isinstance(d,dict) and normalize(d.get("system"),d.get("gid")) else {}
+        if not isinstance(d,dict) or not normalize(d.get("system"),d.get("gid")): return {}
+        rev=d.get("revision")
+        if rev is not None and (type(rev) is not int or not 0<=rev<=255): return {}
+        return d
     except (OSError,ValueError,TypeError,RecursionError): return {}
 
 def is_extra(system,gid):
@@ -142,6 +145,7 @@ def game(system,path,root=None,entry=None,out=None):
     internal_title=""
     src=None
     file_info=None
+    ref={}
     if root is not None:
         try:
             src=nt.checked(root/path,root)
@@ -170,6 +174,7 @@ def game(system,path,root=None,entry=None,out=None):
                 title=internal_title or shown.parent.name
                 ext=".dossier"
         except (OSError,ValueError,TypeError,IndexError,struct.error,OverflowError):
+            ref={}
             notes.append("Métadonnées internes inaccessibles ou non reconnues.")
     if detected and system=="?": system=detected
     names=from_name(system,shown)
@@ -193,9 +198,36 @@ def game(system,path,root=None,entry=None,out=None):
     key=hashkey(system,path,ext,gid,rev)
     if file_info is not None:
         key=hashkey(key,str(root),file_info.st_size,file_info.st_mtime_ns)
-    return dict(system=system,path=path,format=ext.lstrip(".").upper() or "DOSSIER",title=title[:250],
+    result=dict(system=system,path=path,format=ext.lstrip(".").upper() or "DOSSIER",title=title[:250],
                 gid=gid,identity=identity,revision=rev,game_key=key,notes=notes,kind=evidence,
                 proposed=str(entry.target).replace("\\","/") if entry and entry.target else "")
+    source_key=ref.get("game_key")
+    if (not evidence and gid and ref.get("system")==system and normalize(system,ref.get("gid"))==gid
+            and rev==ref.get("revision") and isinstance(source_key,str)
+            and re.fullmatch(r"[a-f0-9]{32}",source_key) and source_key!=key):
+        result["source_game_key"]=source_key
+    return result
+
+
+def previous_copy(original,out):
+    """Cherche une sortie déjà vérifiée à son emplacement prévu, sans parcourir le dossier."""
+    if original["kind"] or original.get("source_game_key"): return
+    target=original["proposed"]
+    if not target:
+        # L'audit en lecture seule n'active pas tous les formats de conversion.
+        suffix={("wiiu","WUD"):".wux",("switch","NSP"):".nsz",
+                ("switch","XCI"):".xcz",("ps2","ISO"):".chd"}.get((original["system"],original["format"]))
+        if not suffix: return
+        target=str(PurePosixPath(original["path"]).with_suffix(suffix))
+    folder=out/"convertis"
+    try:
+        dest=nt.checked(folder/target,out)
+        if receipt(out,dest).get("game_key")!=original["game_key"]: return
+        copy=game(original["system"],target,folder,out=out)
+    except (ValueError,OSError): return
+    if copy.get("source_game_key")==original["game_key"]:
+        copy["notes"].append("Copie retrouvée dans les résultats. Vérifier séparément son fonctionnement en jeu.")
+        return copy
 
 def entries(r,es,root,out,stop):
     accepted=r.GAME_EXT|{".ps3",".gg",".pce",".cia",".smd",".32x",".dsi",".fds",".ws",".ngp"}
@@ -211,5 +243,9 @@ def entries(r,es,root,out,stop):
         if e.status in {"interne","piste"}: continue
         if not e.titles and (p.suffix.lower() not in accepted or p.suffix.lower() in {".rap",".rif",".sub",".exe",".mdf",".elf"}): continue
         if p.suffix.lower()==".bin" and e.system not in {"ps1","ps2","md","saturn","segacd","pcecd"}: continue
-        result.append(game(e.system,e.path,root,e,out))
+        original=game(e.system,e.path,root,e,out)
+        result.append(original)
+        if root is not None and out is not None:
+            copy=previous_copy(original,out)
+            if copy: result.append(copy)
     return result

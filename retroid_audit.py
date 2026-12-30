@@ -8,7 +8,7 @@ from dataclasses import dataclass, asdict, field
 from pathlib import Path
 
 import nintendo as nt
-VERSION = "3.0"
+VERSION = "3.1-dev"
 BASE = Path(__file__).resolve().parent
 GIB = 1024**3
 TOOLS = {"chdman": ("chdman.exe","chdman"), "dolphin": ("DolphinTool.exe","dolphin-tool","DolphinTool"), "maxcso": ("maxcso.exe","maxcso")}

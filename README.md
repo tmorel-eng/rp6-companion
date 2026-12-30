@@ -4,11 +4,13 @@ Un utilitaire en français pour préparer sur ordinateur une bibliothèque de je
 
 **[Guide complet](LISEZ-MOI.md) · [Sources et méthode](SOURCES.md) · [Signaler un réglage](CONTRIBUTING.md)**
 
-## Essayer la version 3.0 en une minute
+## Essayer la version 3.1 en développement
+
+Cette branche ajoute des liens entre l’original et la copie convertie. L’état des essais, les notes et les incidents restent propres à chaque fichier. La version 3.0 reste disponible sur la branche principale.
 
 1. Télécharger le ZIP du projet et le décompresser sur un ordinateur équipé de [Python 3.10 ou plus récent](https://www.python.org/downloads/) avec Tcl/Tk.
 2. Sous Windows, ouvrir **Lancer_Retroid.bat**. Sous Linux ou macOS, exécuter `python3 retroid_audit.py`.
-3. Dans **Conseils**, cliquer sur **Démonstration** puis **Ouvrir le rapport**. Les sept exemples sont fictifs. Aucun jeu ou appareil n’est nécessaire.
+3. Dans **Conseils**, cliquer sur **Démonstration** puis **Ouvrir le rapport**. Sélectionner la fiche XCZ de Mario Kart 8 Deluxe, puis **Voir l’original**. Les huit fiches sont fictives. Aucun jeu ou appareil n’est nécessaire.
 4. Dans **Audit PC**, sélectionner un dossier de jeux et un dossier de résultats séparé, puis **Auditer**. Dans **Conseils**, double-cliquer sur un jeu pour consulter sa fiche.
 
 Pour démarrer sans interface graphique, utiliser la commande ci-dessous. Sous Windows, remplacer `python3` par `py -3` si nécessaire.

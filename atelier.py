@@ -42,8 +42,14 @@ def example():
         ("switch","switch/Mario Kart 8 Deluxe [0100152000022000].xcz"),
         ("switch","switch/Splatoon 3 [0100C2500FC20000].nsp"),
         ("wii","wii/Mario Kart Wii [RMCP01].rvz"),("psp","psp/Exemple PSP.cso"),
-        ("ps2","ps2/Exemple PS2.chd"))]
+        ("ps2","ps2/Exemple PS2.chd"),
+        ("switch","switch/Mario Kart 8 Deluxe [0100152000022000].xci"))]
     for g in games: g["game_key"]=ids.hashkey("demo",g["game_key"])
+    # Le couple est créé uniquement pour montrer la navigation dans la démonstration.
+    original=next(g for g in games if g["format"]=="XCI")
+    copy=next(g for g in games if g["format"]=="XCZ")
+    copy["source_game_key"]=original["game_key"]
+    copy["notes"].append("Exemple fictif d’une conversion. Aucun lancement n’a été testé.")
     return games
 
 def export_after(r,out,raw,results,say=print):
@@ -58,10 +64,15 @@ def export_after(r,out,raw,results,say=print):
         original=dict(original)
         conseils.personalise(original,history.get(original["game_key"],[]))
         full=out/"convertis"/target
+        recorded=False
         if original["gid"] and not original["kind"]:
-            try: ids.remember(out,full,original)
+            try:
+                ids.remember(out,full,original)
+                recorded=True
             except (OSError,ValueError) as err: say("Fiche de correspondance ignorée — "+str(err))
-        output=ids.game(original["system"],target,out/"convertis",out=out)
+        output=ids.game(original["system"],target,out/"convertis",out=out if recorded else None)
+        if output.get("source_game_key")!=original["game_key"]:
+            output.pop("source_game_key",None)
         output["notes"].append("Copie contrôlée de "+original["path"]+". Validation en jeu distincte de celle de l’original.")
         result.append(output)
     return result

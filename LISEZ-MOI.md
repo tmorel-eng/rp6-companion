@@ -1,4 +1,4 @@
-# Atelier de jeux 3.0 pour Retroid Pocket 6 • 8 Go
+# Atelier de jeux 3.1 en développement pour Retroid Pocket 6 • 8 Go
 
 ## Premier essai hors ligne
 
@@ -54,6 +54,14 @@ Choisir les outils tiers nécessaires dans **Utilitaires**. Ils ne sont pas incl
 Pour la Wii U, vérifier les associations entre jeu, mises à jour et DLC avec les dossiers `code`, `content` et `meta`. Pour la Switch, isoler les jeux de base, exclure toute Switch 2 et vérifier le support du format dans la version d’Eden utilisée. La détection des compléments est partielle. PS3, Switch 2, Vita et Xbox restent dans leur format d’origine.
 
 Commencer par **Convertir la ligne**. Prévoir jusqu’à deux fois la taille du jeu plus 512 Mio libres. La restauration de contrôle compare les données selon le format, par disque, piste ou fichier. Seules les sorties vérifiées et plus petites sont publiées dans `convertis`. Une sortie existante est laissée en place sans nouvelle vérification. Examiner `conversion-*.csv`, tester la copie sur la Retroid puis, si concluant, utiliser **Convertir le lot filtré**.
+
+## Comparer une copie à l’original
+
+Dans le rapport HTML, ouvrir **Voir la copie convertie** ou **Voir l’original**. Le lien indique le format et l’état du fichier de destination. Quand un filtre masque la fiche demandée, il est réinitialisé. Essayer les deux versions sur la même scène, avec les mêmes réglages. Noter le résultat de chaque essai séparément. La réussite de la conversion ne valide pas le jeu.
+
+Après un nouvel audit PC, le rapport recherche aussi la copie dans le sous-dossier `convertis` des mêmes résultats. Il faut une trace locale de conversion, des identifiants concordants et la même révision. Deux jeux portant le même nom ne sont jamais associés sur ce seul indice. L’import d’un inventaire et la lecture USB ne cherchent aucun fichier sur le PC.
+
+Ces liens servent à naviguer. La recherche utilise le chemin, la taille et la date de modification des fichiers suivis. Elle ne relit pas toutes les pistes d’un CD ou tous les fichiers d’un dossier Wii U. Après une modification de ces données, refaire la conversion dans un nouveau dossier de résultats.
 
 ## Examiner un lancement
 
