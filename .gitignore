@@ -22,4 +22,6 @@
 /.github/workflows/*
 !/.github/workflows/windows.yml
 !/Start_Windows.bat
+!/Create_Portable.bat
 !/GUIDE.md
+!/WINDOWS.md

@@ -175,21 +175,30 @@ def classify(samples,reasons,started,interrupted,static):
 class Device:
     def __init__(self,adb,*,serial=None):
         if not adb: raise ValueError("ADB introuvable. Indiquer adb.exe dans Utilitaires.")
-        if serial is not None and (not isinstance(serial,str) or not re.fullmatch(r"[a-zA-Z0-9._-]{1,128}",serial)):
-            raise ValueError("Identifiant USB invalide.")
         self.adb=str(adb)
-        self._selector=("-s",serial) if serial is not None else ("-d",)
+        self._selector=("-d",)
+        if serial is not None: self._bind(serial)
+
+    def _bind(self,serial):
+        if (not isinstance(serial,str) or not re.fullmatch(r"[a-zA-Z0-9._-]{1,128}",serial)
+                or serial.lower() in {"unknown","null","none"}):
+            raise ValueError("Identifiant USB invalide.")
+        self._selector=("-s",serial)
 
     def call(self,*args,raw=False,optional=False,timeout=12):
+        # Manual observation, transfer and subsequent cleanup share this Device.
+        # A new USB device replacing the original must never inherit its session.
+        if self._selector==("-d",) and args[:1] in (("shell",),("push",),("exec-out",)):
+            self._bind(self.call("get-serialno"))
         try:
             p=subprocess.run([self.adb,*self._selector,*args],capture_output=True,timeout=timeout,
-                             creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+                             stdin=subprocess.DEVNULL,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
         except subprocess.TimeoutExpired:
             if optional: return b"" if raw else ""
             raise RuntimeError("ADB ne répond pas. Vérifier la connexion USB.") from None
         if p.returncode:
             if optional: return b"" if raw else ""
-            msg="" if self._selector[0]=="-s" else p.stderr.decode("utf8","replace").strip()[:230]
+            msg="" if self._selector[0]=="-s" or args==("get-serialno",) else p.stderr.decode("utf8","replace").strip()[:230]
             raise RuntimeError("ADB — "+msg+" Vérifier le câble et l'autorisation USB.")
         if raw: return p.stdout
         # am start can return Status: ok on stdout and a rejection on stderr.
@@ -277,10 +286,19 @@ class Device:
             return self.call("shell","dumpsys","activity","exit-info",pkg,optional=True)
         def clock():
             return _timestamp(self.call("shell","date","+%Y-%m-%dT%H:%M:%S.%3N",optional=True))
+        def window_focus():
+            # Current Android versions dump mCurrentFocus per display. Older
+            # versions may put it in the windows dump. Never accept a resumed
+            # activity alone as proof that a window is focused for screencap.
+            for block in ("displays","windows"):
+                raw=self.call("shell","dumpsys","window",block,optional=True)
+                if re.search(r"(?m)^\s*mCurrentFocus\s*[:=]",raw):
+                    return _front(raw,pkg)
+            return None,None
         def front():
             state=_front(self.call("shell","dumpsys","activity","activities",optional=True),pkg)
             if state[0] is None:
-                state=_front(self.call("shell","dumpsys","window","windows",optional=True),pkg)
+                state=window_focus()
             return state
         def connected():
             state=self.call("get-state",optional=True,timeout=5)
@@ -376,11 +394,12 @@ class Device:
                     # Measure the renderer separately from the launcher.
                     # Process visibility can vary across Android releases.
                     target=render if render and (render_pids or in_game) else pkg
+                    sample_at=time.monotonic()
                     meminfo=self.call("shell","cat","/proc/meminfo")
                     pids=render_pids if target==render else main_pids
                     app=self.call("shell","dumpsys","meminfo",target,optional=True) if running else ""
                     row=memory(meminfo,_process_memory(app,target,pids))
-                    row.update(s=round(time.monotonic()-start,1),actif=running,visible=visible,noir=None,
+                    row.update(s=round(sample_at-start,1),actif=running,visible=visible,noir=None,
                                pss_cible=target if running else None,
                                rendu_visible=in_game if render or activity_goal else None,
                                processus_rendu_vu=bool(render_pids) if render else None)
@@ -388,8 +407,7 @@ class Device:
                         was_hidden=True
                     scan=screen and visible and (not (render or activity_goal) or in_game) and not stop()
                     if scan:
-                        focus=self.call("shell","dumpsys","window","windows",optional=True)
-                        scan=_front(focus,pkg)[0] is True
+                        scan=window_focus()==(True,activity) and not stop()
                     check=frame(self.call("exec-out","screencap",raw=True,optional=True)) if scan else None
                     if check:
                         row["noir"],mark=check

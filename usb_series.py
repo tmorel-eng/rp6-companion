@@ -42,12 +42,17 @@ def _stamp(dev,path):
     raw=dev.call("shell","stat","-c","%s:%Y",shlex.quote(path),optional=True)
     return raw if re.fullmatch(r"[1-9][0-9]{0,18}:[0-9]{1,14}",raw) else ""
 
-def _header(dev,g):
+def _header(dev,g,stamp=""):
     ext=PurePosixPath(g["path"]).suffix.lower()
     if ext not in {".ps3",".iso",".wbfs",".gcm",".rvz",".wia",".nds",".gba"}: return
     size={".ps3":64,".wbfs":65664}.get(ext,216)
+    length=int(stamp.partition(":")[0]) if stamp else None
+    if ext==".ps3" and length is not None and length>size: return
+    # Unlike adb shell, exec-out quotes each argument after the command.
+    # Its stream may also contain a remote diagnostic on read failure.
     data=dev.call("exec-out","head","-c",str(size),g["path"],raw=True,optional=True)
-    if not data or len(data)>size: return
+    if not data or len(data)>size or data.startswith(b"head: "): return
+    if length is not None and len(data)!=min(size,length): return
     if ext==".ps3":
         try: gid=ids.normalize("ps3",data.decode("ascii"))
         except UnicodeError: return
@@ -81,7 +86,7 @@ def inventory(r,device,folders,out,stop,say):
             stamp=""
         else:
             stamp=_stamp(dev,path)
-            if stamp: _header(dev,g)
+            if stamp: _header(dev,g,stamp)
         if stamp: stamps[path]=stamp
         g["game_key"]=ids.hashkey("live-usb",serial,path,stamp or uuid.uuid4().hex,g["system"],g["gid"],g["revision"])
         rows[i]=(rows[i][0],r.NAMES[g["system"]],*rows[i][2:])
@@ -108,7 +113,16 @@ def _already(history,dev,pkg,versions,seconds,screen):
         return False
     duration=data.get("duree_observee_s")
     if type(duration) not in (int,float) or not duration>=seconds: return False
-    if screen and not data.get("images_analysees"): return False
+    # The initial emulator menu may occupy part of the total elapsed time.
+    # Resume only when the emulation activity itself got a full observation.
+    samples=data.get("mesures")
+    if not isinstance(samples,list) or not all(isinstance(s,dict) for s in samples): return False
+    focused=[s for s in samples if s.get("rendu_visible") is True and s.get("visible") is True]
+    if len(focused)<3: return False
+    delay=focused[0].get("s")
+    if type(delay) not in (int,float) or not 0<=delay<=duration or round(duration-delay,1)<seconds: return False
+    if screen and (not data.get("images_analysees") or not any(type(s.get("noir")) is bool for s in focused)):
+        return False
     if pkg not in versions:
         versions[pkg]=usb._app_version(dev.call("shell","dumpsys","package",pkg,optional=True),pkg)
     name,code=versions[pkg]
@@ -202,7 +216,7 @@ def run(r,live,requests,out,seconds,screen,stop,say,wait=120,lang="en"):
                     continue
                 if g["system"]=="ps3":
                     probe=ids.game("ps3",g["path"])
-                    _header(dev,probe)
+                    _header(dev,probe,stamp)
                     if probe["identity"]!="Métadonnées" or probe["gid"]!=g["gid"]:
                         log(g,item,dict(bilan="Raccourci PS3 modifié"))
                         continue

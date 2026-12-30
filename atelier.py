@@ -19,12 +19,19 @@ def from_usb(r,rows):
 
 def from_report(r,path,stop=lambda:False):
     if not path.is_file() or path.stat().st_size>64*1024**2: raise ValueError("Rapport absent ou supérieur à 64 Mio")
+    # Imported names alone cannot prove two files from different reports are
+    # the same edition. Keep their test histories scoped to this report.
+    report=ids.receipt_id(path)
+    def scoped(games):
+        for g in games:
+            g["game_key"]=ids.hashkey("report",report,g["game_key"])
+        return games
     if path.suffix.lower()==".csv":
         with path.open("r",encoding="utf-8-sig",newline="") as file:
             table=csv.reader(file,delimiter=";")
             header=next(table,[])
-            if "Chemin Android" not in header: raise ValueError("Choisir un fichier bibliotheque-*.csv ou audit-*.json")
-            return from_usb(r,table)
+            if not {"Chemin Android","Android path"}.intersection(header): raise ValueError("Choisir un fichier bibliotheque-*.csv ou audit-*.json")
+            return scoped(from_usb(r,table))
     data=json.loads(path.read_text(encoding="utf-8-sig"))
     if not isinstance(data,dict) or not isinstance(data.get("entries"),list): raise ValueError("Choisir un rapport d’audit JSON v2 ou v3.")
     entries=[]
@@ -34,7 +41,7 @@ def from_report(r,path,stop=lambda:False):
         if entry.get("titles") and not isinstance(entry["titles"],dict): continue
         if not all(isinstance(v,str) for v in (entry.get("titles") or {}).values()): continue
         entries.append(r.Entry(entry["path"],entry["system"],0,str(entry.get("status","")),target=str(entry.get("target","")),titles=entry.get("titles") or {}))
-    return ids.entries(r,entries,None,None,stop)
+    return scoped(ids.entries(r,entries,None,None,stop))
 
 def example():
     games=[ids.game(s,p) for s,p in (
@@ -65,7 +72,9 @@ def export_after(r,out,raw,results,say=print):
         conseils.personalise(original,history.get(original["game_key"],[]))
         full=out/"convertis"/target
         recorded=False
-        if original["gid"] and not original["kind"]:
+        # A local receipt can rediscover even an unidentified copy. An ID is
+        # still required before creating a comparison link or a title profile.
+        if not original["kind"]:
             try:
                 ids.remember(out,full,original)
                 recorded=True

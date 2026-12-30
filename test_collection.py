@@ -90,6 +90,21 @@ class CollectionTests(unittest.TestCase):
             self.assertTrue(plan[0].reason)
         self.device.call.assert_not_called()
 
+    def test_exec_out_diagnostic_is_not_a_game_header(self):
+        # A failed head may report a path with plausible ID bytes at offset 12.
+        raw=b"head: /mnt/ ABCD.nds: Permission denied\n"
+        self.assertEqual(raw[12:16],b"ABCD")
+        for data in (raw, bytes(12)+b"ABCD"):
+            self.device.call.return_value=data
+            g=ids.game("nds","/sdcard/Games/nds/Kid's Game.nds")
+            series._header(self.device,g,"65536:1")
+            self.assertFalse(g["gid"])
+            self.assertEqual(self.device.call.call_args.args[-1],g["path"])
+        self.device.call.return_value=b"NPEB02461"+b" "*55
+        g=ids.game("ps3","/sdcard/Games/ps3/A.ps3")
+        series._header(self.device,g,"65:1")
+        self.assertFalse(g["gid"])
+
     def test_choose_package_and_reject_overlap(self):
         gold=PSP+"gold"
         self.device.detect.return_value=[PSP,gold]
@@ -115,14 +130,17 @@ class CollectionTests(unittest.TestCase):
         self.assertFalse(series._idle(self.device,{PSP},0,lambda:False,lambda s:None))
 
     def test_never_resume_after_upgrade_or_incomplete_test(self):
+        samples=[dict(visible=True,rendu_visible=True,s=offset) for offset in (0,4,8)]
         record=dict(etat_observation="observe",paquet=PSP,lancement_accepte=True,deja_au_premier_plan=False,
                     interrompu=False,codes_sortie_android=[],rendu_observe=True,retour_menu_possible=False,
+                    mesures=samples,
                     premier_plan_observe=True,historique_accessible=True,duree_observee_s=60,version="1",version_code=1)
         def skip(**replace):
             return series._already([(1,"usb",dict(record,**replace))],self.device,PSP,{PSP:("1",1)},60,False)
         self.assertTrue(skip())
         for changed in [dict(version_code=4),dict(version="2"),dict(rendu_observe=False),
-                dict(duree_observee_s=59),dict(retour_menu_possible=True),dict(historique_accessible=False)]:
+                dict(duree_observee_s=59),dict(retour_menu_possible=True),dict(historique_accessible=False),
+                dict(mesures=[]),dict(mesures=samples[:2]),dict(mesures=[dict(row,s=row["s"]+4) for row in samples])]:
             self.assertFalse(skip(**changed))
 
     def test_dolphin_menu_and_game_are_distinct(self):

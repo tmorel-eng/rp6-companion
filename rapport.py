@@ -6,6 +6,7 @@ ou le CSS. Le document reste lisible quand les scripts sont désactivés.
 from __future__ import annotations
 
 import i18n
+import identification
 import base64
 import hashlib
 import html
@@ -96,12 +97,7 @@ _TONES = {"Manually verified":"ok","Untested":"trial","Review needed":"review","
 
 def _version_links(rows,lang):
     """Liens locaux issus des seules conversions connues, sans fusion des essais."""
-    unique = {}
     links = [[] for _ in rows]
-    for i, row in enumerate(rows):
-        key = row.get("game_key")
-        if isinstance(key, str) and re.fullmatch("[0-9a-f]{32}", key):
-            unique[key] = i if key not in unique else None
 
     def link(i, label):
         tr=lambda s:i18n.text(s,lang)
@@ -109,19 +105,7 @@ def _version_links(rows,lang):
         status = _h(rows[i].get("status") or tr("À identifier"))
         return f'<a class="version" href="#fiche-{i}">{i18n.text(label,lang)} · {fmt} · {status}</a>'
 
-    for i, row in enumerate(rows):
-        source = row.get("source_game_key")
-        key = row.get("game_key")
-        if not isinstance(source, str) or not isinstance(key, str) or unique.get(key) != i:
-            continue
-        j = unique.get(source)
-        if j is None or j == i or rows[j].get("source_game_key"):
-            continue
-        original = rows[j]
-        if row.get("kind") or original.get("kind") or not row.get("gid"):
-            continue
-        if any(original.get(k) != row.get(k) for k in ("system", "gid", "revision")):
-            continue
+    for i,j in identification.comparisons(rows):
         links[i].append(link(j, "Voir l’original"))
         links[j].append(link(i, "Voir la copie convertie"))
     return ["".join(group) for group in links]

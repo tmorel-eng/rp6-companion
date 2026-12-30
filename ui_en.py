@@ -1,5 +1,9 @@
 """English interface strings keyed by the original French labels."""
 LABELS = {
+    'Vérifier la connexion':'Check connection',
+    'Tester le programme':'Test application',
+    'Vérification de l’installation':'Installation check',
+    'absent':'missing',
     'Raccourci PS3 modifié': 'PS3 shortcut changed',
     'Fichier absent ou modifié': 'File missing or changed',
     'Émulateur actif ou premier plan inconnu': 'Emulator still active or foreground unknown',

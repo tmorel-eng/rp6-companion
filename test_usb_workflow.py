@@ -20,7 +20,7 @@ from unittest.mock import patch
 from diagnostic_usb import Device
 import retroid_audit
 
-ROOT = "/storage/BABA-1234/ROMs"
+ROOT = "/storage/BABA-1234/Jeux d'été"
 PSP = "org.ppsspp.ppsspp"
 PS3 = "aenu.aps3e"
 SERIAL = "SIMULATED-DEVICE-1234"
@@ -29,8 +29,8 @@ SHORTCUT = ROOT + "/ps3/FIFA 19.ps3"
 PSP_INTENT = (
     "shell", "am", "start", "-W", "-n", PSP + "/org.ppsspp.ppsspp.PpssppActivity",
     "-a", "android.intent.action.VIEW", "-d",
-    "content://com.android.externalstorage.documents/tree/BABA-1234%3AROMs/"
-    "document/BABA-1234%3AROMs%2Fpsp%2FL%27%C3%A9t%C3%A9%20%28EU%29.cso",
+    "content://com.android.externalstorage.documents/tree/BABA-1234%3AJeux%20d%27%C3%A9t%C3%A9/"
+    "document/BABA-1234%3AJeux%20d%27%C3%A9t%C3%A9%2Fpsp%2FL%27%C3%A9t%C3%A9%20%28EU%29.cso",
     "-t", "application/octet-stream",
 )
 PS3_INTENT = (
@@ -52,6 +52,7 @@ class USBCliWorkflow(unittest.TestCase):
         self.ps3 = False
         self.reject = False
         self.busy = False
+        self.memory_latency = 0.0
         self.sent = False
 
     def sleep(self, seconds):
@@ -71,9 +72,11 @@ class USBCliWorkflow(unittest.TestCase):
         self.assertEqual(device._selector, ("-s", SERIAL))
         if args == ("get-state",):
             return "device"
-        if args == ("shell", "find", ROOT, "-type", "f", "-print0"):
+        if args == ("shell", "find", shlex.quote(ROOT), "-type", "f", "-print0"):
+            self.assertEqual(shlex.split(" ".join(args[1:])), ["find", ROOT, "-type", "f", "-print0"])
             return path + "\0"
         if args == ("shell", "stat", "-c", "%s:%Y", shlex.quote(path)):
+            self.assertEqual(shlex.split(" ".join(args[1:])), ["stat", "-c", "%s:%Y", path])
             return "9:123" if self.ps3 else "1024:456"
         if self.ps3 and args == ("exec-out", "head", "-c", "64", path):
             self.assertTrue(options.get("raw"))
@@ -107,7 +110,7 @@ class USBCliWorkflow(unittest.TestCase):
                 return "Warning: Activity not started, existing task brought to front\nStatus: ok"
             return "Status: ok\nLaunchState: COLD\nActivity: " + args[5] + "\nComplete"
         self.assertTrue(self.sent and not self.reject, "No sampling before a confirmed launch request")
-        if args == ("shell", "dumpsys", "window", "windows"):
+        if args == ("shell", "dumpsys", "window", "displays"):
             return "mCurrentFocus=Window{ab123 u0 " + pkg + "/.PpssppActivity}"
         if args == ("exec-out", "screencap"):
             self.assertTrue(options.get("raw"))
@@ -120,6 +123,7 @@ class USBCliWorkflow(unittest.TestCase):
             return "MemTotal: 7340032 kB\nMemAvailable: 524288 kB"
         target = pkg + ":emu" if self.ps3 else pkg
         if args == ("shell", "dumpsys", "meminfo", target):
+            self.sleep(self.memory_latency)
             return "TOTAL PSS: 2097152"
         self.fail(f"Unexpected ADB call {args!r}")
 
@@ -207,6 +211,15 @@ class USBCliWorkflow(unittest.TestCase):
         self.assertIn(("shell", "dumpsys", "package", PSP), self.calls)
         self.assertEqual(len(list(self.out.glob("diagnostic-*"))), 1)
         self.assertEqual(len(list(self.out.glob("serie-*"))), 1)
+
+    def test_memory_polling_latency_does_not_repeat_a_full_observation(self):
+        self.memory_latency = 0.3
+        self.assertEqual(self.execute("--run"), 0)
+        diag, _, _ = self.read_reports()
+        self.assertEqual(diag["mesures"][0]["s"], 0)
+        self.sent = False
+        self.assertEqual(self.execute("--run", "--resume"), 0)
+        self.assertFalse(self.sent)
 
     def test_ps3_renderer_exit_updates_game_advice(self):
         self.ps3 = True

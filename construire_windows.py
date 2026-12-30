@@ -25,20 +25,22 @@ def build():
             "--distpath",root/"dist","windows_portable.py")
         app=root/"dist"/"RP6-Companion"
         (app/"tools").mkdir()
-        for doc in ["README.md","GUIDE.md","LISEZ-MOI.md","CONTRIBUTING.md","tools/UTILITAIRES.txt",*(p.name for p in base.glob("SOURCES*.md"))]:
+        for doc in ["README.md","GUIDE.md","WINDOWS.md","LISEZ-MOI.md","CONTRIBUTING.md","tools/UTILITAIRES.txt",*(p.name for p in base.glob("SOURCES*.md"))]:
             shutil.copyfile(base/doc,app/doc)
-        # Exécuter le paquet depuis un autre répertoire, sans les modules du projet.
-        result=root/"essai hors ligne"
-        subprocess.run([str(app/"RP6-Companion.exe"),"--autotest",str(result)],
-                       cwd=root,check=True,timeout=90)
-        if (result/"succes.txt").read_text(encoding="utf8")!=r.VERSION:
-            raise RuntimeError("Échec du contrôle de la distribution")
         bundle=root/"portable.zip"
         with zipfile.ZipFile(bundle,"x",compression=zipfile.ZIP_DEFLATED) as z:
             for f in sorted(app.rglob("*")):
                 if f.is_file(): z.write(f,f.relative_to(app.parent).as_posix())
         with zipfile.ZipFile(bundle) as z:
             if z.testzip(): raise RuntimeError("Archive invalide")
+            unpacked=root/"Archive extraite & vérifiée"
+            z.extractall(unpacked)
+        # Exécuter le paquet depuis un autre répertoire, sans les modules du projet.
+        result=root/"essai hors ligne"
+        subprocess.run([str(unpacked/"RP6-Companion"/"RP6-Companion.exe"),"--autotest",str(result)],
+                       cwd=root,check=True,timeout=90)
+        if (result/"succes.txt").read_text(encoding="utf8")!=r.VERSION:
+            raise RuntimeError("Échec du contrôle de la distribution")
         with bundle.open("rb") as src,target.open("xb") as dst:
             shutil.copyfileobj(src,dst)
     print(hashlib.sha256(target.read_bytes()).hexdigest(),target.name)

@@ -6,8 +6,16 @@ rem https://github.com/astral-sh/uv/blob/26bb5c78b06c26b55bf29f766eeb5ab703ad0f1
 rem https://github.com/astral-sh/python-build-standalone/blob/20261215/pythonbuild/disttests/__init__.py#L396-L422
 rem https://learn.microsoft.com/en-us/windows/tar
 set "RP6_HOME=%~dp0."
+set "RP6_MODE=gui"
+set "RP6_OFFLINE=0"
+if not "%~2"=="" goto :usage
+if /i "%~1"=="--self-test" set "RP6_MODE=test"
+if /i "%~1"=="--portable" set "RP6_MODE=export"
+if not "%~1"=="" if "%RP6_MODE%"=="gui" goto :usage
 if not exist "%~dp0retroid_audit.py" goto :incomplete
 if not exist "%~dp0interface.py" goto :incomplete
+if not exist "%~dp0windows_offline.py" goto :incomplete
+if not exist "%~dp0windows_portable.py" goto :incomplete
 if /i not "%PROCESSOR_ARCHITECTURE%"=="AMD64" goto :unsupported
 if not exist "%SystemRoot%\System32\tar.exe" goto :unsupported
 if not exist "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" goto :unsupported
@@ -30,14 +38,21 @@ rem The command is split into quoted lines for readability in cmd.exe.
  "  $base=[Environment]::GetFolderPath('LocalApplicationData');" ^
  "  if(-not $base -or -not [IO.Path]::IsPathRooted($base)){throw 'LOCALAPPDATA'};" ^
  "  $cache=[IO.Path]::Combine($base,'RP6Companion');" ^
- "  $archive=[IO.Path]::Combine($cache,'cpython-3.12.16-20261215-x64.tar.gz');" ^
- "  $download=-not [IO.File]::Exists($archive);" ^
+ "  $app=$env:RP6_HOME;" ^
+ "  $filename='cpython-3.12.16-20261215-x64.tar.gz';" ^
+ "  $archive=[IO.Path]::Combine($cache,$filename);" ^
+ "  $local=[IO.Path]::Combine($app,'runtime');" ^
+ "  if($env:RP6_OFFLINE -eq '1' -or [IO.File]::Exists([IO.Path]::Combine($app,'OFFLINE.txt')) -or [IO.Directory]::Exists($local)){" ^
+ "    $archive=[IO.Path]::Combine($local,$filename);" ^
+ "    if(-not [IO.File]::Exists($archive) -or ([IO.File]::GetAttributes($local) -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid offline bundle / Archive hors ligne incomplete'} };" ^
+ "  $download=$env:RP6_OFFLINE -ne '1' -and -not [IO.File]::Exists($archive);" ^
  "  if($download){" ^
  "    Write-Host (Get-Rp6Message 'This app needs a private copy of Python 3.12.16 with Tk.' 'Cette application utilise une copie privee de Python 3.12.16 avec Tk.');" ^
  "    Write-Host $url; Write-Host ('SHA-256  '+$pin); Write-Host $archive;" ^
  "    Write-Host (Get-Rp6Message 'The verified archive is kept for offline use.' 'L''archive verifiee sera conservee pour une utilisation hors ligne.');" ^
- "    $answer=Read-Host (Get-Rp6Message 'Download from Astral on GitHub? [y/N]' 'Telecharger depuis Astral sur GitHub ? [o/N]');" ^
- "    if($answer -notin @('Y','YES','O','OUI')){exit 0} };" ^
+ "    if($env:RP6_MODE -ne 'test'){" ^
+ "      $answer=Read-Host (Get-Rp6Message 'Download from Astral on GitHub? [y/N]' 'Telecharger depuis Astral sur GitHub ? [o/N]');" ^
+ "      if($answer -notin @('Y','YES','O','OUI')){if($env:RP6_MODE -eq 'gui'){exit 0}; exit 2} } };" ^
  "  $dir=[IO.Directory]::CreateDirectory($cache);" ^
  "  if($dir.Attributes -band [IO.FileAttributes]::ReparsePoint){throw $cache};" ^
  "  $candidate=[IO.Path]::Combine($cache,[Guid]::NewGuid().ToString('N'));" ^
@@ -75,8 +90,10 @@ rem The command is split into quoted lines for readability in cmd.exe.
  "  $probe='import sys,tkinter as tk; from tkinter import ttk; assert sys.version_info[:3]==(3,12,16) and sys.maxsize>2**32; root=tk.Tk(); root.withdraw(); ttk.Style(root); root.update_idletasks(); root.destroy()';" ^
  "  & $py -I -B -S -c $probe;" ^
  "  if($LASTEXITCODE -ne 0){throw 'Python / Tcl / Tk'};" ^
- "  $app=[IO.Path]::GetFullPath($env:RP6_HOME);" ^
- "  & $py -I -B -S -c 'import sys; sys.path.insert(0,sys.argv[1]); import retroid_audit; retroid_audit.gui()' $app;" ^
+ "  if($env:RP6_MODE -eq 'gui'){" ^
+ "    & $py -I -B -S -c 'import sys; sys.path.insert(0,sys.argv[1]); import retroid_audit; retroid_audit.gui()' $app" ^
+ "  } else {" ^
+ "    & $py -I -B -S -X utf8 -c 'import sys; sys.path.insert(0,sys.argv[1]); import windows_offline; windows_offline.main()' $app $archive $stage $env:RP6_MODE };" ^
  "  if($LASTEXITCODE -ne 0){throw 'RP6 Companion'};" ^
  "  $result=0" ^
  "} catch { Write-Host $_.Exception.Message; if($archive){Write-Host $archive} }" ^
@@ -95,5 +112,8 @@ goto :failed
 echo Use a current Windows x64 with tar.exe and Windows PowerShell 5.1.
 echo Utiliser Windows x64 a jour avec tar.exe et Windows PowerShell 5.1.
 :failed
-pause
+if "%RP6_MODE%"=="gui" pause
 exit /b 1
+:usage
+echo Start_Windows.bat [--self-test ^| --portable]
+exit /b 2

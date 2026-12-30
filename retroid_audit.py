@@ -538,6 +538,9 @@ def main():
     from cli_language import CLI, command_args
     import atelier
     args=command_args(sys.argv[1:])
+    if args[0]=="check":
+        import rp6_check
+        return rp6_check.cli(sys.modules[__name__],args[1:])
     if args[0]=="usb":
         import usb_series
         return usb_series.cli(sys.modules[__name__],args[1:])
@@ -606,7 +609,7 @@ def _error_report(error=None):
     if len(sys.argv)>1:
         from cli_language import CLI, command_args
         args=command_args(sys.argv[1:])
-        cli=CLI(args,default="en" if args[0] in ("advice","usb") else "fr")
+        cli=CLI(args,default="en" if args[0] in ("advice","usb","check") else "fr")
         label=cli.choose(label,"Error —")
         message=cli.text(message)
     print(message if error is None else f"{label} {message}",file=sys.stderr)

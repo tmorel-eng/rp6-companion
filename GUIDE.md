@@ -14,12 +14,24 @@ The app follows the system language for French, otherwise it starts in English. 
 
 Try **Settings → Demo → Open report** before scanning. The sample library contains eight fictional records, including an original and its conversion. Choose a private output folder, separate from your games. Keep that folder for subsequent scans and tests.
 
+## Check your setup
+
+1. Choose **Tools → Test application**. The app scans a temporary sample, converts WUD to WUX, compares the restored bytes, checks that the original is intact, and generates a combined sample library in English and French. The test runs offline, without your files or console.
+2. After [USB setup](#guided-usb-tests), enter the actual games folders in **USB library** and select **Check connection**. It checks the ADB connection, folder visibility and known emulator packages without starting a game. Check storage permissions inside each emulator separately.
+3. Look for `check-*.json` in your output folder. This small report omits paths, device serial numbers, game titles and screenshots. A pass here does not establish playability.
+
+For a second Windows PC without Internet access, extract the source ZIP on a connected Windows x64 PC and double-click **Create_Portable.bat**. Approve the first runtime download if prompted. Copy and extract the resulting **Offline-Windows-x64.zip** archive on the other PC, then open **Start_Windows.bat** there. ADB and external converters are separate. See [Windows verification](WINDOWS.md).
+
+You can also run `python3 retroid_audit.py check --out ./checks --lang en`. Add `--folder /sdcard/ROMs` to include USB checks.
+
 ## Build one library
 
 1. On a PC or a card reader, use **PC scan → Scan**. Keep the games and output folders separate, for example `E:\ROMs` and `D:\RP6`. Organize games by console. Duplicate checks compare eligible same-size files and leave them in place.
 2. On the console, use **USB library → Scan via USB** after the setup below. The scanner reads shared filenames, file metadata and small headers for selected formats. Private installations and games outside the selected folders may be absent.
 3. Choose **USB library → PC + USB library** and open the report in **Settings**. It combines the last nonempty inventory of each source in this output folder. Scan again after moving files. Histories follow separate entries for originals, conversions and device copies. A live USB scan uses a device-specific file identity, so older filename-only records can remain separate.
 4. To review an earlier inventory, choose **Settings → Import report** and open an `audit-*.json` from v2/v3 or a `bibliotheque-*.csv` up to 64 MiB. Imports do not authorize a launch.
+
+After upgrading, earlier imports and multi-file games may require a new validation. A changed track or Wii U version can create a new entry. Inventory matching uses file metadata.
 
 This is a PC library. To launch games directly on the handheld, configure [ES-DE](https://docs.es-de.org/) with its folders and emulators. For a PS3 game installed in aPS3e, **Profiles & ES-DE → Create PS3 shortcut** writes a .ps3 entry. Copy it to the PS3 folder for ES-DE and select **aPS3e Game Serial (Standalone)** if available.
 

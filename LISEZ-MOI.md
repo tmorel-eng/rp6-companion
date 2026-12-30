@@ -17,6 +17,16 @@
 
 Utiliser ses propres copies autorisées et conserver les originaux, leurs annexes et une sauvegarde séparée des progressions. L’atelier propose des réglages à appliquer dans l’émulateur. **Seule une partie sur la console permet de juger la jouabilité.**
 
+## Vérifier l’installation
+
+1. Dans **Utilitaires**, cliquer sur **Tester le programme**. L’outil analyse un jeu fictif, le convertit de WUD en WUX, compare les données restaurées et vérifie que l’original est intact. Il crée ensuite une bibliothèque de démonstration et des rapports dans les deux langues. Le test fonctionne hors ligne, sans console ni accès à vos jeux.
+2. Après avoir configuré ADB comme indiqué ci-dessous, saisir les vrais dossiers de jeux dans **Bibliothèque USB** puis cliquer sur **Vérifier la connexion**. L’outil contrôle la connexion, la visibilité des dossiers et la présence d’émulateurs connus, sans lancer de jeu. Vérifier séparément les droits d’accès dans chaque émulateur.
+3. Consulter le fichier `check-*.json` dans le dossier des résultats. Ce bilan exclut les chemins, le numéro de série, les noms de jeux et les captures d’écran. Un test réussi ne garantit pas la jouabilité.
+
+Pour préparer un autre PC sans Internet, décompresser les sources sur un PC Windows x64 connecté et ouvrir **Create_Portable.bat**. Accepter le premier téléchargement avec **O** si nécessaire. Copier l’archive dont le nom finit par **Offline-Windows-x64.zip** sur l’autre PC, la décompresser et ouvrir **Start_Windows.bat**. ADB et les convertisseurs externes restent à ajouter séparément. [Détails en anglais](WINDOWS.md).
+
+En ligne de commande, lancer `python3 retroid_audit.py check --out ./checks --lang fr`. Ajouter `--folder /sdcard/ROMs` pour inclure la vérification USB.
+
 ## Constituer la bibliothèque
 
 - **Sur PC** ou sur une microSD dans un lecteur, choisir deux dossiers distincts, sans imbrication, par exemple `E:\ROMs` et `D:\Retroid`. Organiser les jeux par console. Le mode **Repérer les doublons** compare les empreintes des fichiers isolés de même taille sans rien supprimer. Le détail figure dans `audit-*.json` et `audit-*.csv`.
@@ -26,6 +36,8 @@ Utiliser ses propres copies autorisées et conserver les originaux, leurs annexe
 ### Réunir les jeux du PC et de la Retroid
 
 Choisir **Bibliothèque USB → Réunir PC + USB** puis **Conseils → Ouvrir le rapport**. Les deux derniers inventaires non vides, un par source, restent dans le sous-dossier `collection` des résultats. Utiliser le même dossier de résultats pour les deux lectures. Filtrer par source pour distinguer les fichiers présents sur le PC et ceux de la console. L’historique de chaque copie reste indépendant. Les anciens inventaires USB fondés sur le seul chemin peuvent avoir des fiches séparées. Cette bibliothèque se consulte sur le PC. Pour lancer les jeux sur Android, voir ES-DE plus bas.
+
+Après une mise à jour, les anciens rapports importés et les jeux à plusieurs fichiers peuvent nécessiter une nouvelle validation. Une piste modifiée ou un changement de version Wii U peut créer une nouvelle fiche. La détection repose sur les métadonnées des fichiers.
 
 ## Lire les recommandations
 

@@ -212,6 +212,12 @@ def personalise(g,history,lang="fr"):
     if not g["gid"]: status="À identifier"
     if manual.get("status") in STATUSES and (g["gid"] or g["system"] not in ids.ID_RULES or manual["status"] in {"Incident","À revoir"}):
         status=manual["status"]
+    # A damaged or mismatched local note must not grant an approval that the
+    # regular write path would refuse for this game.
+    if status=="Validé à la main" and (
+        g["system"]=="?" or any(not isinstance(manual.get(k),str) or not manual[k].strip() for k in ("version","notes"))
+        or (manual.get("override") and (not override or override!=g["gid"]))):
+        status="À revoir"
     # A later automatic sample cannot clear an incident or restore an old approval.
     if status=="Validé à la main":
         for _,kind,run in history:
@@ -245,6 +251,9 @@ def advise(r,raw,out,mode="Équilibre",say=print,stop=lambda:False,ppsspp="",dol
     history=records(out)
     games=[dict(game,notes=list(game["notes"])) for game in raw]
     for g in games: personalise(g,history.get(g["game_key"],[]),lang)
+    linked=dict(ids.comparisons(games))
+    for index,g in enumerate(games):
+        if index not in linked: g.pop("source_game_key",None)
     cache=bases.Cache(out,games,say,ppsspp,dolphin)
     for g in games:
         check_stop(stop)
@@ -296,6 +305,9 @@ def save(r,out,games,refs,say=print,demo=False,lang="fr"):
     import rapport, i18n
     tr=lambda s:i18n.text(s,lang)
     games=i18n.localized(games,lang)
+    if lang=="en":
+        for g in games:
+            if g.get("format")=="DOSSIER": g["format"]="FOLDER"
     out.mkdir(parents=True,exist_ok=True)
     now=datetime.now()
     tag=("exemple-" if demo else "conseils-")+now.strftime("%Y%m%d-%H%M%S")+"-"+uuid.uuid4().hex[:6]

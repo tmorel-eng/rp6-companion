@@ -117,7 +117,12 @@ def receipt(out,path):
         p=out/"correspondances"/(receipt_id(path)+".json")
         if nt.checked(p,out).stat().st_size>8192: return {}
         d=json.loads(p.read_text(encoding="utf-8"))
-        if not isinstance(d,dict) or not normalize(d.get("system"),d.get("gid")): return {}
+        if not isinstance(d,dict) or not isinstance(d.get("game_key"),str) or not re.fullmatch("[a-f0-9]{32}",d["game_key"]): return {}
+        allowed={".chd": {"ps1","ps2","saturn","dc","pcecd","segacd"},
+                 ".wua":{"wiiu"},".wux":{"wiiu"},".nsz":{"switch"},".xcz":{"switch"},
+                 ".cso":{"psp"},".rvz":{"gc","wii"}}
+        if d.get("system") not in allowed.get(path.suffix.lower(),set()): return {}
+        if d.get("gid")!=normalize(d["system"],d.get("gid")) or is_extra(d["system"],d["gid"]): return {}
         rev=d.get("revision")
         if rev is not None and (type(rev) is not int or not 0<=rev<=255): return {}
         return d
@@ -127,6 +132,36 @@ def is_extra(system,gid):
     return bool((system=="switch" and gid and not gid.endswith("000")) or
                 (system=="wiiu" and gid[:8] in {"0005000C","0005000E"}))
 
+def _bundle_key(key,entry,root):
+    """Track media and update changes without reading the full payload again."""
+    if not entry or not (entry.refs or entry.titles): return key
+    files=list(entry.refs)
+    if entry.titles:
+        files.extend(str(Path(folder)/"code"/"app.xml") for folder in sorted(entry.titles))
+    stamps=[]
+    for rel in files:
+        info=nt.checked(root/rel,root).stat()
+        stamps.append((rel,info.st_size,info.st_mtime_ns))
+    return hashkey(key,entry.bundle_bytes,sorted(entry.titles.items()),stamps)
+
+def comparisons(rows):
+    """Return copy/source indexes after identity overrides, never from USB."""
+    unique={}
+    for i,row in enumerate(rows):
+        key=row.get("game_key")
+        if isinstance(key,str) and re.fullmatch("[a-f0-9]{32}",key):
+            unique[key]=i if key not in unique else None
+    for i,row in enumerate(rows):
+        key,source=row.get("game_key"),row.get("source_game_key")
+        if not isinstance(source,str) or not isinstance(key,str) or unique.get(key)!=i: continue
+        j=unique.get(source)
+        if j is None or j==i: continue
+        original=rows[j]
+        if original.get("source_game_key") or original.get("kind") or row.get("kind") or not row.get("gid"): continue
+        if row.get("origin")=="USB" or original.get("origin")!=row.get("origin"): continue
+        if any(original.get(k)!=row.get(k) for k in ("system","gid","revision")): continue
+        yield i,j
+
 def game(system,path,root=None,entry=None,out=None):
     """Avec root=None, index de noms uniquement. Ne jamais ouvrir un chemin tiré d'un rapport."""
     import retroid_audit as r
@@ -134,7 +169,9 @@ def game(system,path,root=None,entry=None,out=None):
     shown=PurePosixPath(path)
     ext=shown.suffix.lower()
     if system not in r.NAMES: system="?"
-    if system=="?": system=r.EXT_HINT.get(ext,"ps3" if ext==".ps3" else "?")
+    hint=r.EXT_HINT.get(ext,"ps3" if ext==".ps3" else "?")
+    if system=="?": system=hint
+    mismatch=hint not in {"?",system} and not (system=="switch2" and hint=="switch")
     title=shown.stem
     identity="Non identifié"
     gid=""
@@ -165,7 +202,7 @@ def game(system,path,root=None,entry=None,out=None):
             if ext==".cue" and entry and entry.refs: src=nt.checked(root/entry.refs[0],root)
             detected,gid,rev,internal_title=read_meta(src,system)
             if gid: identity="Métadonnées"
-            elif ref and system in {ref["system"],"?"}:
+            elif ref.get("gid") and system in {ref["system"],"?"}:
                 detected=ref["system"]
                 gid=normalize(detected,ref["gid"])
                 rev=ref.get("revision") if type(ref.get("revision"))==int else None
@@ -178,7 +215,7 @@ def game(system,path,root=None,entry=None,out=None):
             notes.append("Métadonnées internes inaccessibles ou non reconnues.")
     if detected and system=="?": system=detected
     names=from_name(system,shown)
-    if gid=="multiple" or (gid and detected!=system) or len(names)>1 or (gid and names and gid not in names):
+    if mismatch or gid=="multiple" or (gid and detected!=system) or len(names)>1 or (gid and names and gid not in names):
         gid,rev,identity="",None,"Conflit à vérifier"
         notes.append("Identifiants ou consoles contradictoires. Profil par titre suspendu.")
     elif not gid and names:
@@ -198,6 +235,12 @@ def game(system,path,root=None,entry=None,out=None):
     key=hashkey(system,path,ext,gid,rev)
     if file_info is not None:
         key=hashkey(key,str(root),file_info.st_size,file_info.st_mtime_ns)
+        try:
+            key=_bundle_key(key,entry,root)
+        except (OSError,ValueError,TypeError):
+            evidence="conflit"
+            key=hashkey(key,"incomplete")
+            notes.append("Métadonnées internes inaccessibles ou non reconnues.")
     result=dict(system=system,path=path,format=ext.lstrip(".").upper() or "DOSSIER",title=title[:250],
                 gid=gid,identity=identity,revision=rev,game_key=key,notes=notes,kind=evidence,
                 proposed=str(entry.target).replace("\\","/") if entry and entry.target else "")
@@ -209,10 +252,10 @@ def game(system,path,root=None,entry=None,out=None):
     return result
 
 
-def previous_copy(original,out):
+def previous_copy(original,out,wua_target=""):
     """Cherche une sortie déjà vérifiée à son emplacement prévu, sans parcourir le dossier."""
     if original["kind"] or original.get("source_game_key"): return
-    target=original["proposed"]
+    target=original["proposed"] or wua_target
     if not target:
         # L'audit en lecture seule n'active pas tous les formats de conversion.
         suffix={("wiiu","WUD"):".wux",("switch","NSP"):".nsz",
@@ -222,10 +265,11 @@ def previous_copy(original,out):
     folder=out/"convertis"
     try:
         dest=nt.checked(folder/target,out)
-        if receipt(out,dest).get("game_key")!=original["game_key"]: return
+        saved=receipt(out,dest)
+        if saved.get("game_key")!=original["game_key"] or saved.get("system")!=original["system"]: return
         copy=game(original["system"],target,folder,out=out)
     except (ValueError,OSError): return
-    if copy.get("source_game_key")==original["game_key"]:
+    if copy.get("source_game_key")==original["game_key"] or (not saved.get("gid") and not copy["kind"]):
         copy["notes"].append("Copie retrouvée dans les résultats. Vérifier séparément son fonctionnement en jeu.")
         return copy
 
@@ -246,6 +290,12 @@ def entries(r,es,root,out,stop):
         original=game(e.system,e.path,root,e,out)
         result.append(original)
         if root is not None and out is not None:
-            copy=previous_copy(original,out)
+            wua_target=""
+            if e.titles and original["gid"] and not e.target:
+                # Same naming as nintendo.collect_wii, even with conversion turned off.
+                base=p.parent.parent
+                label=base.name or root.name or "WiiU"
+                wua_target=str(base.parent/f"{label} [{original['gid'].lower()}].wua")
+            copy=previous_copy(original,out,wua_target)
             if copy: result.append(copy)
     return result

@@ -165,6 +165,33 @@ class USBTests(unittest.TestCase):
         with patch.object(dev,"call",side_effect=["device",rows]):
             self.assertEqual(dev.detect(),sorted(names))
 
+    def test_manual_session_pins_the_first_usb_device_and_preserves_binary(self):
+        executable=r"C:\Tools and apps\platform-tools\adb.exe"
+        dev=u.Device(executable)
+        path="/sdcard/Jeux d'été/PSP/L'été (USA).iso"
+        data=b"\0\x01\n\xff\r\n\x1a"
+        def result(code,out=b"",err=b""):
+            return u.subprocess.CompletedProcess([],code,out,err)
+        with patch.object(u.subprocess,"run",side_effect=[
+                result(0,b"SERIAL_TEST\r\n"),result(0,data),result(1,err=b"SERIAL_TEST offline")]) as run:
+            self.assertEqual(dev.call("exec-out","head","-c","216",path,raw=True),data)
+            with self.assertRaises(RuntimeError) as err:
+                dev.prepare()
+            self.assertNotIn("SERIAL_TEST",str(err.exception))
+            commands=[c.args[0] for c in run.call_args_list]
+            self.assertEqual(commands[0],[executable,"-d","get-serialno"])
+            self.assertEqual(commands[1],[executable,"-s","SERIAL_TEST","exec-out","head","-c","216",path])
+            self.assertEqual(commands[2][:3],[executable,"-s","SERIAL_TEST"])
+            self.assertEqual(len(commands),3)
+            for call in run.call_args_list:
+                self.assertFalse(call.kwargs.get("shell"))
+                self.assertEqual(call.kwargs["stdin"],u.subprocess.DEVNULL)
+        for value in (b"unknown",b"NULL",b"",b"192.0.2.1:5555"):
+            with patch.object(u.subprocess,"run",return_value=result(0,value)) as run:
+                with self.assertRaises(ValueError):
+                    u.Device(executable).prepare()
+                run.assert_called_once()
+
     def test_automatic_launch_is_after_baseline_and_never_a_verdict(self):
         fake=Scenario([("",""),GAME],HEAD,HEAD)
         def action():
@@ -251,6 +278,8 @@ class USBTests(unittest.TestCase):
         fake=Scenario([GAME],HEAD,HEAD)
         fallback=fake.call
         def call(*args,**opt):
+            if args==("shell","dumpsys","window","displays"):
+                return "mFocusedApp=ActivityRecord{abc u0 aenu.aps3e/.EmulatorActivity}"
             if args==("shell","dumpsys","window","windows"):
                 return "mCurrentFocus=Window{u0 another.app/.Home}"
             return fallback(*args,**opt)
@@ -258,6 +287,18 @@ class USBTests(unittest.TestCase):
         data=self.observe([],fake=fake,screen=True)
         self.assertEqual(data["images_analysees"],0)
         self.assertFalse(any("screencap" in args for args in fake.calls))
+
+    def test_screencap_requires_confirmed_game_window(self):
+        for owner in ("null", "Window{abc u0 aenu.aps3e/.MainActivity}", "Window{abc u0 other.app/.Main}"):
+            fake=Scenario([GAME],HEAD,HEAD)
+            fallback=fake.call
+            def call(*args,**opt):
+                if args==("shell","dumpsys","window","displays"):
+                    return "mCurrentFocus="+owner+"\ntopResumedActivity=ActivityRecord{abc u0 aenu.aps3e/.EmulatorActivity}"
+                return fallback(*args,**opt)
+            fake.call=call
+            data=self.observe([],fake=fake,screen=True)
+            self.assertEqual(data["images_analysees"],0)
 
     def test_filter_other_pid_or_package_and_versions(self):
         text=f"** MEMINFO in pid 731 [{RENDER}] **\nTOTAL PSS: 1024"
@@ -280,7 +321,7 @@ class USBTests(unittest.TestCase):
                 self.assertEqual(d.launch("demo.test",name),expected)
 
     def test_am_start_stderr_even_when_adb_returns_zero(self):
-        dev=u.Device("unused")
+        dev=u.Device("unused",serial="SIMULATED")
         filename="RP6auto_"+"0"*32+".rvz"
         with patch.object(u.subprocess,"run") as run:
             response=run.return_value

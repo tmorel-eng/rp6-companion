@@ -14,15 +14,17 @@ import atelier
 import collection_rp6
 import usb_series
 import i18n
+import rp6_check
 import bases
 import conseils
 import bibliotheque as lib
 import diagnostic_usb as usb
 
-def show(r):
+def show(r, *, check_output=None):
     lang=i18n.system_language()
     def tr(s): return i18n.text(str(s),lang)
     win=tk.Tk()
+    if check_output is not None: win.withdraw()
     static=[]
     tabs=[]
     headings=[]
@@ -182,7 +184,22 @@ def show(r):
     hint(settings,"Laisser vide pour la détection dans tools ou dans le PATH. Indiquer seulement des exécutables de confiance.")
     for key,name in zip(tools,["CHDMan","DolphinTool","maxcso","ZArchive","NSZ","ADB"]):
         pick(settings,name,tools[key])
-    btn(line(settings),"Vérifier les chemins",lambda: [say(k+" — "+(v or "absent")) for k,v in toolset().items()])
+    def check_installation(with_usb):
+        out=dest()
+        adb=r.find_tool("adb",tools["adb"].get().strip()) if with_usb else None
+        folder_list=folders.get() if with_usb else ""
+        def work():
+            return rp6_check.run(r,out,lang,usb_requested=with_usb,adb=adb,folders=folder_list,stop=cancel.is_set)
+        def done(data):
+            ok,summary,path=data
+            say(summary)
+            say(str(path))
+            popup=messagebox.showinfo if ok else messagebox.showwarning
+            popup(tr("Vérification de l’installation"),summary+"\n\n"+str(path))
+        run("Vérification de l’installation",work,done)
+    row=line(settings)
+    btn(row,"Vérifier les chemins",lambda: [say(k+" — "+(v or tr("absent"))) for k,v in toolset().items()])
+    btn(row,"Tester le programme",lambda:check_installation(False),True)
     cards=[]
     originals=[]
     scanned=[]
@@ -452,6 +469,11 @@ def show(r):
     row=line(cat)
     entry(row,folders,"Dossiers Android")
     def loadcat():
+        nonlocal active_inventory
+        if busy: return
+        active_inventory=None
+        records.clear()
+        showcat()
         dev,path,out=device(),folders.get(),dest()
         options=opts()
         def do():
@@ -467,6 +489,7 @@ def show(r):
     def library():
         out,choices=dest(),opts()
         run("Bibliothèque",lambda:make(collection_rp6.load(r,out),out,choices),lambda result:setcards(result,True))
+    btn(row,"Vérifier la connexion",lambda:check_installation(True))
     btn(row,"Lire par USB",loadcat,True)
     btn(row,"Réunir PC + USB",library)
     row=line(cat)
@@ -623,6 +646,25 @@ def show(r):
         if report_path is not None: rebuild()
     language.bind("<<ComboboxSelected>>",lambda event:safe(lambda:switch_lang(event))())
     win.protocol("WM_DELETE_WINDOW",close)
+    if check_output is not None:
+        # Construct the production Tk widgets and populate both language views.
+        # This path runs synchronously, without ADB, a browser or dialogs.
+        try:
+            for code,name in (("fr","Français"),("en","English")):
+                report_path=None
+                lang_choice.set(name)
+                switch_lang(None)
+                setcards(make(atelier.example(),check_output/code,opts(),True),True,True)
+                win.update_idletasks()
+                if (len(cardview.get_children())!=8 or book.tab(advisor,"text")!=tr("Conseils")
+                        or cardview.heading("État","text")!=tr("État") or lang!=code):
+                    raise RuntimeError("Tk library check failed")
+                term.set("XCZ")
+                if len(cardview.get_children())!=1:
+                    raise RuntimeError("Tk filter check failed")
+        finally:
+            win.destroy()
+        return
     say("Choisis un dossier source puis Auditer. Les onglets USB peuvent être utilisés séparément.")
     pump()
     win.mainloop()
