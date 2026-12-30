@@ -72,9 +72,10 @@ def _list(items, kind=""):
 
 
 def _recommendation(row,lang):
-    action = _h(row.get("action") or "Vérifier")
-    setting = _h(row.get("setting") or "Réglage à préciser")
-    value = _h(row.get("value") or "À vérifier")
+    tr=lambda s:i18n.text(s,lang)
+    action = _h(row.get("action") or tr("Vérifier"))
+    setting = _h(row.get("setting") or tr("Réglage à préciser"))
+    value = _h(row.get("value") or tr("À vérifier"))
     reason = _h(row.get("reason"))
     confidence = _h(row.get("confidence"))
     source = _source(row.get("source"),lang=lang)
@@ -103,8 +104,9 @@ def _version_links(rows,lang):
             unique[key] = i if key not in unique else None
 
     def link(i, label):
-        fmt = _h(rows[i].get("format") or "Format inconnu")
-        status = _h(rows[i].get("status") or "À identifier")
+        tr=lambda s:i18n.text(s,lang)
+        fmt = _h(rows[i].get("format") or tr("Format inconnu"))
+        status = _h(rows[i].get("status") or tr("À identifier"))
         return f'<a class="version" href="#fiche-{i}">{i18n.text(label,lang)} · {fmt} · {status}</a>'
 
     for i, row in enumerate(rows):
@@ -129,11 +131,11 @@ def _entry(game, index, versions, lang):
     tr=lambda s:i18n.text(s,lang)
     origin=_h(game.get("origin"))
     place=f" · {origin}" if origin else ""
-    title = _h(game.get("title") or "Titre inconnu")
-    console = _h(game.get("console") or game.get("system") or "Console inconnue")
-    status = _h(game.get("status") or "À identifier")
-    emu = _h(game.get("emu") or "Émulateur à préciser")
-    fmt = _h(game.get("format") or "Format inconnu")
+    title = _h(game.get("title") or tr("Titre inconnu"))
+    console = _h(game.get("console") or game.get("system") or tr("Console inconnue"))
+    status = _h(game.get("status") or tr("À identifier"))
+    emu = _h(game.get("emu") or tr("Émulateur à préciser"))
+    fmt = _h(game.get("format") or tr("Format inconnu"))
     gid = _h(game.get("gid"))
     identity = _h(game.get("identity"))
     strategy = _h(game.get("strategy"))

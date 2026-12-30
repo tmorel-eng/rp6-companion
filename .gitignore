@@ -1,4 +1,4 @@
-# Liste fermée pour éviter l’ajout accidentel d’une collection ou d’un rapport
+# Allow only project files to avoid committing game collections or reports.
 /*
 !/*.py
 !/README.md
@@ -21,3 +21,5 @@
 !/.github/workflows/
 /.github/workflows/*
 !/.github/workflows/windows.yml
+!/Start_Windows.bat
+!/GUIDE.md

@@ -212,6 +212,14 @@ def personalise(g,history,lang="fr"):
     if not g["gid"]: status="À identifier"
     if manual.get("status") in STATUSES and (g["gid"] or g["system"] not in ids.ID_RULES or manual["status"] in {"Incident","À revoir"}):
         status=manual["status"]
+    # A later automatic sample cannot clear an incident or restore an old approval.
+    if status=="Validé à la main":
+        for _,kind,run in history:
+            if kind=="manuel": break
+            if (run.get("etat_observation")!="observe" or symptoms(run,g["system"])
+                    or str(run.get("version") or "")!=manual.get("version")):
+                status="À revoir"
+                break
     newest=True
     for stamp,k,data in history[:6]:
         try: day=datetime.fromtimestamp(stamp/1e9).strftime("%d/%m/%Y %H:%M")
@@ -226,7 +234,6 @@ def personalise(g,history,lang="fr"):
             if newest:
                 advice=symptoms(data,g["system"])
                 if advice: status="Incident" if any(x in (data.get("codes_sortie_android") or []) for x in (3,4,5,6)) else "À revoir"
-                elif status=="Validé à la main" and str(data.get("version") or "")!=manual.get("version"): status="À revoir"
         g["history"].append(day+" · "+text[:1100])
         newest=False
     g.update(status=status,diagnostic=advice)

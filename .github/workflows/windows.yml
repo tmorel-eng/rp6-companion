@@ -1,4 +1,4 @@
-name: Application Windows portable
+name: Portable Windows app
 on:
   push:
     branches: [develop/comparaison-conversions]

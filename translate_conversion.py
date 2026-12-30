@@ -68,6 +68,7 @@ _AUDIT = {
 _CONVERSION = {
     "Annulé": "Cancelled",
     "Annulé.": "Cancelled.",
+    "\nAnnulé.": "\nCancelled.",
     "Conversion annulée": "Conversion cancelled",
     "Sortie existante conservée (non revérifiée).": "Existing output kept without rechecking it.",
     "Source modifiée depuis l'audit.": "The source has changed since the audit.",

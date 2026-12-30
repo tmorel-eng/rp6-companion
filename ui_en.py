@@ -1,5 +1,8 @@
 """English interface strings keyed by the original French labels."""
 LABELS = {
+    'Raccourci PS3 modifié': 'PS3 shortcut changed',
+    'Fichier absent ou modifié': 'File missing or changed',
+    'Émulateur actif ou premier plan inconnu': 'Emulator still active or foreground unknown',
     'nouvel onglet':'new tab','Non identifié':'Unidentified','rév.':'rev.',
     'Voir l’original':'View original','Voir la copie convertie':'View converted copy',
     'Par titre':'Game-specific','Réglages et vérifications':'Settings and checks',
@@ -204,4 +207,7 @@ LABELS = {
 
     'Après sauvegarde et fermeture du jeu, retirer la tâche des applications récentes.':'Save and close the game, then dismiss the app from Recents.',
     'avertissement(s)':'warning(s)',
+
+    'Titre inconnu':'Unknown title','Format inconnu':'Unknown format','Émulateur à préciser':'Unspecified emulator',
+    'Réglage à préciser':'Unspecified setting','Console inconnue':'Unknown platform',
 }

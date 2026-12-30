@@ -27,6 +27,35 @@ class Parcours(unittest.TestCase):
     def fiches(self,*games,mode="Équilibre"):
         return conseils.advise(r,list(games),self.out,mode)[0]
 
+    def test_previous_incident_needs_a_new_manual_approval(self):
+        game=ids.game("switch","switch/test [0100152000022000].nsp")
+        approved={"version":"1.0","status":"Validé à la main","notes":"ok"}
+        history=[(1,"manuel",approved)]
+        for run in (dict(version="1.0",etat_observation="incident",codes_sortie_android=[5]),
+                    dict(version="1.0",etat_observation="observe")):
+            history.insert(0,(len(history)+1,"usb",run))
+        conseils.personalise(game,history)
+        self.assertEqual(game["status"],"À revoir")
+        conseils.personalise(game,[(4,"manuel",approved)]+history)
+        self.assertEqual(game["status"],"Validé à la main")
+
+    def test_all_public_ids_in_both_languages(self):
+        import titres, i18n
+        formats=dict(gc="rvz",wii="rvz",wiiu="wua",ps3="ps3",switch="xci")
+        files=[ids.game(s,f"{s}/Example [{gid}].{formats[s]}") for s,gid in titres.TITLES]
+        for mode in conseils.STRATEGIES:
+            fr=self.fiches(*files,mode=mode)
+            en=i18n.localized(fr,"en")
+            self.assertEqual(len(en),len(titres.TITLES))
+            for (system,gid),a,b in zip(titres.TITLES,fr,en):
+                self.assertEqual((b["system"],b["gid"]),(system,gid))
+                self.assertTrue(b["specific"],gid)
+                self.assertEqual(b["title"],a["title"])
+                self.assertEqual([x["source"] for x in a["recommendations"]],
+                                 [x["source"] for x in b["recommendations"]])
+                for one,two in zip(a["recommendations"],b["recommendations"]):
+                    self.assertNotEqual(one["reason"],two["reason"],(gid,two["reason"]))
+
     def test_sans_reseau(self):
         with patch("urllib.request.build_opener",side_effect=AssertionError("Réseau")), \
                 patch("socket.getaddrinfo",side_effect=AssertionError("DNS")):
@@ -94,9 +123,9 @@ class Parcours(unittest.TestCase):
 
     def test_v2_et_usb_sans_lecture_du_jeu(self):
         p=self.out/"audit-ancien.json"
-        p.write_text(json.dumps({"version":"2.0","entries":[{"path":"ps3/X [NPEB02461].pkg","system":"ps3"}]}))
+        p.write_text(json.dumps({"version":"2.0","entries":[{"path":"ps3/X [NPEB02461].pkg","system":"ps3"}]}),encoding="utf-8")
         q=self.out/"bibliotheque-t.csv"
-        q.write_text("Titre;Console;Format;Type;Chemin Android\nTest;PS3;ps3;fichier;/sdcard/ps3/Test [NPEB02461].ps3\n")
+        q.write_text("Titre;Console;Format;Type;Chemin Android\nTest;PS3;ps3;fichier;/sdcard/ps3/Test [NPEB02461].ps3\n",encoding="utf-8")
         with patch("identification.nt.checked",side_effect=AssertionError("Lecture de la source")):
             a,b=(atelier.from_report(r,file)[0] for file in (p,q))
         self.assertEqual(a["gid"],b["gid"])
@@ -105,7 +134,7 @@ class Parcours(unittest.TestCase):
     def test_catalogue_sony_sans_id(self):
         folder=self.out/"bases"
         folder.mkdir()
-        (folder/"GameIndex.yaml").write_text('ABCD-12345:\n  name: "Essai"\n  gameFixes:\n    - EETimingHack\nABCD-12346:\n  name: "Essai"\n')
+        (folder/"GameIndex.yaml").write_text('ABCD-12345:\n  name: "Essai"\n  gameFixes:\n    - EETimingHack\nABCD-12346:\n  name: "Essai"\n',encoding="utf-8")
         unknown=ids.game("ps2","Essai (Europe).chd")
         known=ids.game("ps2","Essai [ABCD-12345].chd")
         u,k=self.fiches(unknown,known)
@@ -170,7 +199,7 @@ class Parcours(unittest.TestCase):
 
     def test_aucun_acces_aux_copies_depuis_import(self):
         path=self.out/"audit.json"
-        path.write_text(json.dumps({"entries":[{"path":"Test.wud","target":"Test.wux","system":"wiiu"}]}))
+        path.write_text(json.dumps({"entries":[{"path":"Test.wud","target":"Test.wux","system":"wiiu"}]}),encoding="utf-8")
         with patch("identification.previous_copy",side_effect=AssertionError("Accès disque")):
             self.assertEqual(len(atelier.from_report(r,path)),1)
 

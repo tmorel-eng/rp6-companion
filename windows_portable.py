@@ -11,11 +11,13 @@ def smoke(out):
     root.withdraw()
     root.update_idletasks()
     root.destroy()
-    if not (r.BASE/"LISEZ-MOI.md").is_file():
+    if not all((r.BASE/name).is_file() for name in ("LISEZ-MOI.md","GUIDE.md")):
         raise FileNotFoundError("Notice absente")
-    _,games,path=atelier.build(r,atelier.example(),out,say=lambda _:None,demo=True)
-    if not games or 'class="version"' not in path.read_text(encoding="utf-8"):
-        raise ValueError("Rapport incomplet")
+    for lang in ("fr","en"):
+        _,games,path=atelier.build(r,atelier.example(),out/lang,say=lambda _:None,demo=True,lang=lang)
+        html=path.read_text(encoding="utf-8")
+        if not games or 'class="version"' not in html or f'lang="{lang}"' not in html:
+            raise ValueError(f"Incomplete report ({lang})")
     (out/"succes.txt").write_text(r.VERSION,encoding="utf-8")
 
 if __name__=="__main__":

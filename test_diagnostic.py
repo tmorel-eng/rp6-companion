@@ -267,6 +267,7 @@ class USBTests(unittest.TestCase):
         self.assertFalse(u._process_memory(text+"\n"+text,RENDER,{731}))
         packages="Package [other]:\n versionName=4\nPackage [aenu.aps3e]:\n versionName=1.2 beta\n versionCode=45"
         self.assertEqual(u._app_version(packages,PKG),("1.2 beta",45))
+        self.assertEqual(u._app_version(packages.replace("\n","\r\n"),PKG),("1.2 beta",45))
 
     def test_launch_warning_is_not_confirmed(self):
         d=u.Device("unused")

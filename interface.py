@@ -156,7 +156,7 @@ def show(r):
     foot.pack_configure(side="bottom")
     btn(foot,"Arrêter",lambda: cancel.set())
     btn(foot,"Ouvrir les résultats",lambda: openpath(dest()))
-    btn(foot,"Mode d’emploi",lambda: openpath(r.BASE/("LISEZ-MOI.md" if lang=="fr" else "README.md")))
+    btn(foot,"Mode d’emploi",lambda: openpath(r.BASE/("LISEZ-MOI.md" if lang=="fr" else "GUIDE.md")))
     ttk.Label(foot,textvariable=state).pack(side="left",padx=8)
     bar=ttk.Progressbar(foot,mode="indeterminate",length=110)
     bar.pack(side="right")
@@ -248,7 +248,7 @@ def show(r):
         dialog.grab_set()
         form=ttk.Frame(dialog,padding=15)
         form.pack(fill="both",expand=True)
-        hint(form,g["path"]+"  •  "+g["identity"])
+        hint(form,g["path"]+"  •  "+tr(g["identity"]))
         version=tk.StringVar()
         code=tk.StringVar(value=g["gid"])
         status=tk.StringVar(value=tr("À tester"))
@@ -511,7 +511,7 @@ def show(r):
                 dialog.destroy()
                 options=opts()
                 def process():
-                    usb_series.run(r,live,plan,out,sec,screen,cancel.is_set,say)
+                    usb_series.run(r,live,plan,out,sec,screen,cancel.is_set,say,lang=lang)
                     if not cancel.is_set():
                         return make(collection_rp6.load(r,out),out,options)
                 run("Série USB",process,lambda data:setcards(data,True) if data else None)

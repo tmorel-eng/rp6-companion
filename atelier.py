@@ -77,37 +77,59 @@ def export_after(r,out,raw,results,say=print):
         result.append(output)
     return result
 
-def cli(r,argv):
-    import argparse
-    parser=argparse.ArgumentParser(description="Recommandations hors ligne ou enrichies sur demande. Aucune conversion.")
+def cli(r,argv,default_lang="fr"):
+    """Build local recommendations using either language's command aliases."""
+    from cli_language import CLI
+    import collection_rp6
+    cli=CLI(argv,default_lang)
+    choose=cli.choose
+    cmd="advice" if default_lang=="en" else "conseils"
+    parser=cli.parser(prog=f"{Path(r.sys.argv[0]).name} {cmd}",description=choose(
+        "Recommandations hors ligne ou enrichies sur demande. Aucune conversion.",
+        "Generate offline recommendations. Online updates are optional. No game files are converted."))
     group=parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--library","--bibliotheque",action="store_true",help="Read the last PC and USB inventories")
-    group.add_argument("--source",help="Dossier local des jeux")
-    group.add_argument("--rapport","--report",help="audit-*.json v2/v3 ou bibliotheque-*.csv, sans accès aux jeux")
-    group.add_argument("--exemple","--demo",action="store_true",help="Rapport de démonstration sans jeu")
-    parser.add_argument("--sortie","--out",required=True)
-    parser.add_argument("--lang",choices=["en","fr"],default="en" if r.sys.argv[1:2]==["advice"] else "fr")
-    parser.add_argument("--objectif",choices=["equilibre","autonomie","qualite"],default="equilibre")
-    parser.add_argument("--ppsspp",default="",help="compat.ini ou APK local du projet")
-    parser.add_argument("--dolphin",default="",help="Dossier GameSettings ou APK local du projet")
-    parser.add_argument("--actualiser",nargs="+",choices=["catalogues","dolphin","communaute"],
-                        help="Accès réseau explicite. dolphin demande les INI des identifiants détectés à GitHub.")
+    group.add_argument(*cli.aliases("--bibliotheque","--library"),dest="library",action="store_true",
+                       help=choose("Relire les derniers inventaires PC et USB","Read the latest PC and USB inventories"))
+    group.add_argument("--source",metavar=choose("DOSSIER","DIR"),
+                       help=choose("Dossier local des jeux","Local games folder"))
+    group.add_argument(*cli.aliases("--rapport","--report"),dest="rapport",metavar=choose("FICHIER","FILE"),
+                       help=choose("audit-*.json v2/v3 ou bibliotheque-*.csv, sans accès aux jeux",
+                                   "Read audit-*.json v2/v3 or bibliotheque-*.csv without opening game files"))
+    group.add_argument(*cli.aliases("--exemple","--demo"),"--example",dest="exemple",action="store_true",
+                       help=choose("Rapport de démonstration sans jeu","Show a sample report without needing any games"))
+    parser.add_argument(*cli.aliases("--sortie","--out"),dest="sortie",required=True,
+                        metavar=choose("DOSSIER","DIR"),help=choose("Dossier de sortie","Output folder"))
+    objectives={"equilibre":"equilibre","autonomie":"autonomie","qualite":"qualite",
+                "balanced":"equilibre","battery":"autonomie","quality":"qualite"}
+    parser.add_argument(*cli.aliases("--objectif","--objective"),dest="objectif",choices=list(objectives),
+                        metavar=choose("OBJECTIF","OBJECTIVE"),default="equilibre",
+                        help=choose("Choisir equilibre (par défaut), autonomie ou qualite",
+                                    "Choose balanced (default), battery or quality"))
+    parser.add_argument("--ppsspp",default="",metavar=choose("CHEMIN","PATH"),
+                        help=choose("compat.ini ou APK local du projet","Local PPSSPP compat.ini or APK"))
+    parser.add_argument("--dolphin",default="",metavar=choose("CHEMIN","PATH"),
+                        help=choose("Dossier GameSettings ou APK local du projet","Local Dolphin GameSettings folder or APK"))
+    sources={"catalogues":"catalogues","catalogs":"catalogues","dolphin":"dolphin",
+             "communaute":"communaute","community":"communaute"}
+    parser.add_argument(*cli.aliases("--actualiser","--refresh"),dest="actualiser",nargs="+",action="extend",
+                        choices=list(sources),metavar="SOURCE",help=choose(
+                            "Autoriser l’accès à catalogues, dolphin ou communaute. dolphin demande les profils à GitHub par identifiant de jeu.",
+                            "Allow network access to catalogs, dolphin or community. dolphin requests profiles from GitHub by detected game ID."))
     a=parser.parse_args(argv)
     out=Path(a.sortie).expanduser().resolve()
-    import collection_rp6
     if a.source:
         root,out=r.check_roots(a.source,a.sortie)
-        es,ws=r.scan(root,say=print)
+        es,ws=r.scan(root,say=cli.say)
         r.save_reports(out,root,es,ws)
         raw=ids.entries(r,es,root,out,lambda:False)
         raw=collection_rp6.save(r,out,"PC",raw)
     elif a.library: raw=collection_rp6.load(r,out)
     elif a.rapport: raw=from_report(r,Path(a.rapport))
     else: raw=example()
-    mode=dict(zip(("equilibre","autonomie","qualite"),conseils.STRATEGIES))[a.objectif]
-    for name in dict.fromkeys(a.actualiser or []):
-        try: bases.refresh(out,raw,name,lambda:False,print)
+    mode=dict(zip(("equilibre","autonomie","qualite"),conseils.STRATEGIES))[objectives[a.objectif]]
+    for name in dict.fromkeys(sources[x] for x in (a.actualiser or [])):
+        try: bases.refresh(out,raw,name,lambda:False,cli.say)
         except (ValueError,OSError,KeyError,AttributeError,TypeError,RecursionError) as err:
-            print("Source indisponible, utilisation des données locales —",err)
-    import i18n
-    build(r,raw,out,say=lambda message:print(i18n.text(message,a.lang)),mode=mode,ppsspp=a.ppsspp,dolphin=a.dolphin,demo=a.exemple,lang=a.lang)
+            print(choose("Source indisponible, utilisation des données locales —",
+                         "Source unavailable. Using local data —"),cli.text(str(err)))
+    build(r,raw,out,say=cli.say,mode=mode,ppsspp=a.ppsspp,dolphin=a.dolphin,demo=a.exemple,lang=a.lang)

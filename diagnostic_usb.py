@@ -57,7 +57,7 @@ def _app_version(text,pkg):
     blocks=re.split(r"(?m)^\s*Package \[([^\]]+)\]",text)
     if len(blocks)>1:
         text=next((body for name,body in zip(blocks[1::2],blocks[2::2]) if name==pkg),"")
-    ver=re.search(r"(?m)^\s*versionName=([^\r\n]{1,100})$",text)
+    ver=re.search(r"(?m)^\s*versionName=([^\r\n]{1,100})\r*$",text)
     code=number(r"^\s*versionCode=(\d{1,19})\b",text)
     return (ver.group(1).strip() if ver else None),code
 
@@ -295,6 +295,15 @@ class Device:
         check_stop(stop)
         requested=item is not None or launch_action is not None
         launched=None
+        # Some launchers first open a library. A menu alone cannot complete a batch test.
+        from lanceurs_usb import packages
+        activity_goal=None
+        if requested and not render:
+            if pkg in packages("psp"): activity_goal="PpssppActivity"
+            elif pkg in packages("nds"): activity_goal="EmulatorActivity"
+            elif pkg in packages("n64"): activity_goal="GameActivity"
+            elif any(pkg in packages(s) for s in ("ps1","ps2","gc","wiiu","switch","3ds")):
+                activity_goal="EmulationActivity"
         before=front() if requested else (None,None)
         previous=history()
         check_stop(stop)
@@ -353,6 +362,12 @@ class Device:
                         entered=True
                         limit=time.monotonic()+seconds
                         say("Écran d’émulation aPS3e observé. Vérifier le lancement du jeu.")
+                elif activity_goal:
+                    in_game=visible is True and activity==activity_goal
+                    if in_game and not entered:
+                        entered=True
+                        limit=time.monotonic()+seconds
+                    if entered and visible and not in_game: menu_after_render=True
                 running=bool(main_pids or render_pids or visible)
                 if start is None and (visible or render_pids):
                     start=time.monotonic()
@@ -367,11 +382,11 @@ class Device:
                     row=memory(meminfo,_process_memory(app,target,pids))
                     row.update(s=round(time.monotonic()-start,1),actif=running,visible=visible,noir=None,
                                pss_cible=target if running else None,
-                               rendu_visible=in_game if render else None,
+                               rendu_visible=in_game if render or activity_goal else None,
                                processus_rendu_vu=bool(render_pids) if render else None)
                     if visible is False:
                         was_hidden=True
-                    scan=screen and visible and (not render or in_game) and not stop()
+                    scan=screen and visible and (not (render or activity_goal) or in_game) and not stop()
                     if scan:
                         focus=self.call("shell","dumpsys","window","windows",optional=True)
                         scan=_front(focus,pkg)[0] is True
@@ -425,11 +440,14 @@ class Device:
                 flags.append("retour possible au menu aPS3e pendant l’essai")
             if lost_renderer:
                 flags.append("processus de rendu disparu, remplacé ou inaccessible")
+        if activity_goal and launched:
+            if not entered: flags.append("écran d’émulation non observé")
+            if menu_after_render: flags.append("retour possible au menu pendant l’essai")
         if was_hidden and samples and samples[-1]["visible"] is True:
             flags.append("sortie temporaire du premier plan")
         if not history_ok and not error and launched is not False and not unchanged:
             flags.append("historique des sorties non vérifiable sur cet intervalle")
-        if render and entered and sum(s["rendu_visible"] for s in samples)<3:
+        if (render or activity_goal) and entered and sum(s["rendu_visible"] for s in samples)<3:
             flags.append("trop peu de mesures de l’écran d’émulation")
         state="non_concluant"
         if interrupted: state="interrompu"
@@ -442,7 +460,7 @@ class Device:
         mem=[s["MemAvailable_Mio"] for s in samples if s["MemAvailable_Mio"] is not None]
         pss=[s["PSS_Mio"] for s in samples if s["PSS_Mio"] is not None]
         render_pss=[s["PSS_Mio"] for s in samples if render and s["pss_cible"]==render and s["PSS_Mio"] is not None]
-        focused=[s for s in samples if not unchanged and s["visible"] and (not render or s["rendu_visible"])]
+        focused=[s for s in samples if not unchanged and s["visible"] and (not (render or activity_goal) or s["rendu_visible"])]
         active_pss=[s["PSS_Mio"] for s in focused if s["PSS_Mio"] is not None]
         active_ram=[s["MemAvailable_Mio"] for s in focused if s["MemAvailable_Mio"] is not None]
         total=next((s["MemTotal_Mio"] for s in samples if s["MemTotal_Mio"] is not None),None)
@@ -457,7 +475,8 @@ class Device:
                     pss_premier_plan_echantillons=len(active_pss),
                     ram_disponible_premier_plan_min_mio=min(active_ram,default=None),
                     modele_android=model,ram_totale_mio=total,jeu_valide=False,
-                    rendu_observe=entered if render else None,retour_menu_possible=menu_after_render if render else None,
+                    rendu_observe=entered if render or activity_goal else None,
+                    retour_menu_possible=menu_after_render if render or activity_goal else None,
                     processus_rendu_observe=seen_renderer if render else None,
                     processus_rendu_perdu=lost_renderer if render else None,
                     codes_sortie_rendu=render_reasons,pss_rendu_max_mio=max(render_pss,default=None),

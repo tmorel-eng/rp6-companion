@@ -159,6 +159,8 @@ _PRACTICAL = {
 }
 
 _USB_SUMMARY = {
+    "écran d’émulation non observé":"emulation screen not observed",
+    "retour possible au menu pendant l’essai":"possible return to the menu during the test",
     "fermeture pour manque de mémoire": "process killed due to low memory",
     "plantage de l’application": "application crash",
     "plantage natif": "native crash",

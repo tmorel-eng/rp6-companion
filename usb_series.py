@@ -19,6 +19,7 @@ import collection_rp6
 import conseils
 import diagnostic_usb as usb
 import identification as ids
+import i18n
 import lanceurs_usb as launch
 from nintendo import check_stop
 
@@ -102,6 +103,7 @@ def _already(history,dev,pkg,versions,seconds,screen):
     if (data.get("etat_observation")!="observe" or data.get("paquet")!=pkg
         or data.get("lancement_accepte") is not True or data.get("deja_au_premier_plan") is not False
         or data.get("interrompu") is not False or data.get("codes_sortie_android")!=[]
+        or data.get("rendu_observe") is not True or data.get("retour_menu_possible") is not False
         or data.get("premier_plan_observe") is not True or data.get("historique_accessible") is not True):
         return False
     duration=data.get("duree_observee_s")
@@ -160,7 +162,7 @@ def _idle(dev,packages,wait,stop,say):
         if time.monotonic()>=deadline: return False
         time.sleep(.5)
 
-def run(r,live,requests,out,seconds,screen,stop,say,wait=120):
+def run(r,live,requests,out,seconds,screen,stop,say,wait=120,lang="en"):
     """No root, forced stop, key event, permission change, file transfer or deletion."""
     if not isinstance(live,Live) or not 15<=seconds<=1800 or not 0<=wait<=600:
         raise ValueError("Paramètres de série invalides.")
@@ -176,7 +178,7 @@ def run(r,live,requests,out,seconds,screen,stop,say,wait=120):
             vals=[g["title"],g["system"],g["path"],item.package,result.get("version"),
                   result.get("etat_observation","skipped"),result.get("duree_observee_s"),
                   result.get("pss_premier_plan_max_mio"),result.get("ram_disponible_premier_plan_min_mio"),
-                  result.get("bilan",item.reason)]
+                  i18n.text(result.get("bilan",item.reason),lang)]
             writer.writerow([r.csvsafe(x) for x in vals])
             f.flush()
         for item in requests:
@@ -192,17 +194,17 @@ def run(r,live,requests,out,seconds,screen,stop,say,wait=120):
                     raise ValueError("Relire la bibliothèque USB.")
                 args=_args(g,pkg,item.root)
                 if not _idle(dev,packages,wait,stop,say):
-                    log(g,item,dict(bilan="Emulator still active or foreground unknown"))
+                    log(g,item,dict(bilan="Émulateur actif ou premier plan inconnu"))
                     break
                 stamp=_stamp(dev,g["path"])
                 if not stamp or live.stamps.get(g["path"])!=stamp:
-                    log(g,item,dict(bilan="File missing or changed"))
+                    log(g,item,dict(bilan="Fichier absent ou modifié"))
                     continue
                 if g["system"]=="ps3":
                     probe=ids.game("ps3",g["path"])
                     _header(dev,probe)
                     if probe["identity"]!="Métadonnées" or probe["gid"]!=g["gid"]:
-                        log(g,item,dict(bilan="PS3 shortcut changed"))
+                        log(g,item,dict(bilan="Raccourci PS3 modifié"))
                         continue
                 def open_game():
                     if stop() or not _idle(dev,packages,0,stop,say): return False
@@ -222,23 +224,31 @@ def run(r,live,requests,out,seconds,screen,stop,say,wait=120):
     return report,completed
 
 def cli(r,argv):
-    import argparse
-    import i18n
-
-    p=argparse.ArgumentParser(description="Preview or run guided USB tests on an existing Android games folder.")
-    p.add_argument("--folder","--dossier",required=True,help="Exact folder granted to the emulator, e.g. /sdcard/ROMs")
-    p.add_argument("--out","--sortie",required=True)
+    from cli_language import CLI
+    cli=CLI(argv,default="en")
+    pick=cli.choose
+    p=cli.parser(description=pick("Préparer ou lancer des essais USB sur les jeux déjà présents sur Android.",
+                                  "Preview or run guided USB tests on an existing Android games folder."))
+    p.add_argument(*cli.aliases("--dossier","--folder"),dest="folder",required=True,
+                   help=pick("Dossier autorisé dans l’émulateur, par exemple /sdcard/ROMs",
+                             "Exact folder granted to the emulator, e.g. /sdcard/ROMs"))
+    p.add_argument(*cli.aliases("--sortie","--out"),dest="out",required=True)
     p.add_argument("--adb",default="")
-    p.add_argument("--lang",choices=("fr","en"),default="en")
-    p.add_argument("--filter","--filtre",default="",help="Substring in the title or path")
-    p.add_argument("--package",default="",help="Preferred installed package if several are available")
-    p.add_argument("--seconds",type=int,default=60)
-    p.add_argument("--limit",type=int,default=1,help="Maximum launches, default 1")
-    p.add_argument("--resume",action="store_true",help="Skip completed observations for the same version")
-    p.add_argument("--screen",action="store_true",help="Sample screen brightness in memory during tests")
-    p.add_argument("--run",action="store_true",help="Send launch requests. Without this option, only read the library.")
+    p.add_argument(*cli.aliases("--filtre","--filter"),dest="filter",default="",
+                   help=pick("Texte à retrouver dans le chemin","Substring in the file path"))
+    p.add_argument("--package",default="",help=pick("Paquet préféré si plusieurs émulateurs sont installés",
+                                                 "Preferred installed package if several are available"))
+    p.add_argument("--seconds",type=int,default=60,help=pick("Secondes par jeu (15 à 1800)","Seconds per game (15 to 1800)"))
+    p.add_argument("--limit",type=int,default=1,help=pick("Nombre maximal de lancements, 1 par défaut","Maximum launches, default 1"))
+    p.add_argument("--resume",action="store_true",help=pick("Ignorer les observations terminées avec la même version",
+                                                         "Skip completed observations for the same version"))
+    p.add_argument("--screen",action="store_true",help=pick("Analyser la luminosité en mémoire pendant les essais",
+                                                        "Sample screen brightness in memory during tests"))
+    p.add_argument("--run",action="store_true",help=pick("Demander les lancements. Sans cette option, seul l’inventaire est lu.",
+                                                     "Send launch requests. Without this option, only read the library."))
     a=p.parse_args(argv)
-    if a.limit<1 or not 15<=a.seconds<=1800: p.error("Expected --limit >= 1 and --seconds 15..1800")
+    if a.limit<1 or not 15<=a.seconds<=1800:
+        p.error(pick("Indiquer au moins 1 lancement et entre 15 et 1800 secondes.","Expected --limit >= 1 and --seconds 15..1800"))
     from pathlib import Path
     out=Path(a.out).expanduser().resolve()
     say=lambda s:print(i18n.text(s,a.lang))
@@ -252,7 +262,7 @@ def cli(r,argv):
         if not req.reason: selected.append(req)
         print(live.games[req.index]["path"],"→",i18n.text(req.reason,a.lang) or req.package)
     if a.run and selected:
-        _,count=run(r,live,selected,out,a.seconds,a.screen,lambda:False,say)
+        _,count=run(r,live,selected,out,a.seconds,a.screen,lambda:False,say,lang=a.lang)
     if live.games or (out/"collection"/"PC.json").is_file():
         atelier.build(r,collection_rp6.load(r,out),out,say,lang=a.lang)
     skipped=any(x.reason and x.reason!="Déjà observé avec cette version." for x in items)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Retroid Pocket 6 - audit local et conversion prudente. Python 3.10+."""
 from __future__ import annotations
-import argparse, csv, hashlib, json, os, re, shutil, stat, struct, subprocess, sys
+import csv, hashlib, json, os, re, shutil, stat, struct, subprocess, sys
 import tempfile, threading, queue, time, uuid
 from collections import Counter, defaultdict
 from dataclasses import dataclass, asdict, field
@@ -535,40 +535,88 @@ def gui():
 
 def main():
     if len(sys.argv)==1: gui(); return
-    if sys.argv[1]=="usb":
-        import usb_series
-        return usb_series.cli(sys.modules[__name__],sys.argv[2:])
-    if sys.argv[1] in ("conseils","advice"):
-        import atelier
-        return atelier.cli(sys.modules[__name__],sys.argv[2:])
-    ap=argparse.ArgumentParser(description=__doc__,epilog="Recommandations par jeu : retroid_audit.py conseils --help"); ap.add_argument("action",choices=["audit","convert"]); ap.add_argument("--source",required=True); ap.add_argument("--sortie",required=True)
-    ap.add_argument("--console",choices=list(ALIASES),help="Limiter les conversions à une console"); ap.add_argument("--ps2-pilote",action="store_true"); ap.add_argument("--doublons",action="store_true"); ap.add_argument("--limite",type=int,default=0); ap.add_argument("--oui",action="store_true")
-    ap.add_argument("--wiiu",action="store_true",help="Autoriser WUA et WUX")
-    ap.add_argument("--switch",action="store_true",help="Autoriser NSZ et XCZ par blocs")
-    ap.add_argument("--lot-teste",action="store_true",help="Autoriser plusieurs essais Nintendo après validation sur console")
-    ap.add_argument("--format",choices=list(nt.NINTENDO),help="Limiter la conversion à un format Nintendo")
-    for k in TOOLS:
-        if k!="adb": ap.add_argument("--"+k,default="")
-    a=ap.parse_args(); root,out=check_roots(a.source,a.sortie)
-    if a.limite<0: ap.error("--limite doit être positive ou nulle")
-    es,ws=scan(root,lambda:False,print,a.ps2_pilote,a.doublons,a.wiiu,a.switch); j,c=save_reports(out,root,es,ws)
-    print_summary(summarize(es)); print("Rapports :",j,c)
+    from cli_language import CLI, command_args
     import atelier
+    args=command_args(sys.argv[1:])
+    if args[0]=="usb":
+        import usb_series
+        return usb_series.cli(sys.modules[__name__],args[1:])
+    if args[0] in ("conseils","advice"):
+        return atelier.cli(sys.modules[__name__],args[1:],default_lang="en" if args[0]=="advice" else "fr")
+    cli=CLI(args)
+    choose=cli.choose
+    ap=cli.parser(description=cli.text(__doc__),
+                 epilog=cli.text("Recommandations par jeu : retroid_audit.py conseils --help"))
+    ap.add_argument("action",choices=["audit","convert"])
+    ap.add_argument("--source",required=True,metavar=choose("DOSSIER","DIR"),
+                    help=choose("Dossier local des jeux","Local games folder"))
+    ap.add_argument(*cli.aliases("--sortie","--out"),dest="sortie",required=True,metavar=choose("DOSSIER","DIR"),
+                    help=choose("Dossier de sortie distinct","Separate output folder"))
+    ap.add_argument(*cli.aliases("--console","--system"),dest="console",choices=list(ALIASES),metavar="ID",
+                    help=cli.text("Limiter les conversions à une console")+" ("+", ".join(ALIASES)+")")
+    ap.add_argument(*cli.aliases("--ps2-pilote","--ps2-trial"),"--ps2-pilot",dest="ps2_pilote",action="store_true",
+                    help=choose("Activer les essais DVD PS2","Enable PS2 DVD trials"))
+    ap.add_argument(*cli.aliases("--doublons","--duplicates"),dest="doublons",action="store_true",
+                    help=choose("Chercher les doublons exacts","Look for exact duplicates"))
+    ap.add_argument(*cli.aliases("--limite","--limit"),dest="limite",metavar="N",type=int,default=0,
+                    help=choose("Limiter le nombre de nouveaux fichiers","Limit the number of new output files"))
+    ap.add_argument(*cli.aliases("--oui","--yes"),dest="oui",action="store_true",
+                    help=choose("Autoriser la conversion avec convert","Allow conversion with the convert command"))
+    ap.add_argument("--wiiu",action="store_true",help=cli.text("Autoriser WUA et WUX"))
+    ap.add_argument("--switch",action="store_true",help=cli.text("Autoriser NSZ et XCZ par blocs"))
+    ap.add_argument(*cli.aliases("--lot-teste","--tested-batch"),dest="lot_teste",action="store_true",
+                    help=cli.text("Autoriser plusieurs essais Nintendo après validation sur console"))
+    ap.add_argument("--format",choices=sorted(nt.NINTENDO),help=cli.text("Limiter la conversion à un format Nintendo"))
+    for k in TOOLS:
+        if k!="adb": ap.add_argument("--"+k,default="",metavar=choose("OUTIL","TOOL"))
+    a=ap.parse_args(args)
+    if a.limite<0: ap.error(choose("--limite doit être positive ou nulle","--limit must be zero or a positive integer"))
+    root,out=check_roots(a.source,a.sortie)
+    es,ws=scan(root,lambda:False,cli.say,a.ps2_pilote,a.doublons,a.wiiu,a.switch)
+    j,c=save_reports(out,root,es,ws)
+    print_summary(summarize(es),cli.say)
+    print(cli.text("Rapports :"),j,c)
     module=sys.modules[__name__]
     raw=atelier.ids.entries(module,es,root,out,lambda:False)
-    atelier.build(module,raw,out)
+    import collection_rp6
+    raw=collection_rp6.save(module,out,"PC",raw)
+    atelier.build(module,raw,out,say=cli.say,lang=a.lang)
     if a.action=="convert":
-        if not a.oui: print("Audit uniquement : ajouter --oui pour autoriser la conversion."); return
+        if not a.oui:
+            print(choose("Audit uniquement : ajouter --oui pour autoriser la conversion.",
+                         "Audit only. Add --yes to allow conversion."))
+            return
         toolpaths={k:find_tool(k,getattr(a,k)) for k in TOOLS if k!="adb"}
         jobs=[e for e in es if e.method and (not a.console or e.system==a.console) and (not a.format or e.method==a.format)]
         if any(e.method in nt.NINTENDO for e in jobs) and a.limite!=1 and not a.lot_teste:
-            ap.error("Pour Nintendo, utiliser --limite 1 ou --lot-teste après essai sur console.")
-        results=execute(root,out,jobs,toolpaths,limit=a.limite)
-        expanded=atelier.export_after(module,out,raw,results)
-        if len(expanded)>len(raw): atelier.build(module,expanded,out)
+            ap.error(choose("Pour Nintendo, utiliser --limite 1 ou --lot-teste après essai sur console.",
+                            "For Nintendo, use --limit 1 or specify --tested-batch after testing on the device."))
+        results=execute(root,out,jobs,toolpaths,say=cli.say,limit=a.limite)
+        expanded=atelier.export_after(module,out,raw,results,say=cli.say)
+        if len(expanded)>len(raw):
+            cards=collection_rp6.save(module,out,"PC",expanded)
+            atelier.build(module,cards,out,say=cli.say,lang=a.lang)
         if any(r[2] not in {"converti","existe","sans gain"} for r in results):
             sys.exit(2)
+
+
+def _error_report(error=None):
+    label="Erreur :"
+    message="\nAnnulé." if error is None else str(error)
+    if len(sys.argv)>1:
+        from cli_language import CLI, command_args
+        args=command_args(sys.argv[1:])
+        cli=CLI(args,default="en" if args[0] in ("advice","usb") else "fr")
+        label=cli.choose(label,"Error —")
+        message=cli.text(message)
+    print(message if error is None else f"{label} {message}",file=sys.stderr)
+
+
 if __name__=="__main__":
     try: main()
-    except KeyboardInterrupt: print("\nAnnulé.",file=sys.stderr); sys.exit(130)
-    except Exception as e: print("Erreur :",e,file=sys.stderr); sys.exit(1)
+    except KeyboardInterrupt:
+        _error_report()
+        sys.exit(130)
+    except Exception as e:
+        _error_report(e)
+        sys.exit(1)

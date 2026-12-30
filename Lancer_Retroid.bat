@@ -13,5 +13,6 @@ if not errorlevel 1 (
   if errorlevel 1 pause
   exit /b
 )
+echo Install Python 3.10+ with Tcl/Tk.
 echo Installer Python 3.10+ avec Tcl/Tk depuis https://www.python.org/downloads/windows/
 pause

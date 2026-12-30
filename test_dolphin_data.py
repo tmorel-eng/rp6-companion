@@ -16,7 +16,8 @@ class TestGameSettings(unittest.TestCase):
 
     def put(self, name, content):
         path = self.root / name
-        path.write_text(content, encoding="utf-8")
+        # Preserve the mixed CRLF/LF fixture on Windows as well as Unix.
+        path.write_text(content, encoding="utf-8", newline="")
         return path
 
     def read(self, revision=None):

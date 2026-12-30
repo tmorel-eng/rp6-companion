@@ -25,7 +25,7 @@ def build():
             "--distpath",root/"dist","windows_portable.py")
         app=root/"dist"/"RP6-Companion"
         (app/"tools").mkdir()
-        for doc in ["README.md","LISEZ-MOI.md","CONTRIBUTING.md","tools/UTILITAIRES.txt",*(p.name for p in base.glob("SOURCES*.md"))]:
+        for doc in ["README.md","GUIDE.md","LISEZ-MOI.md","CONTRIBUTING.md","tools/UTILITAIRES.txt",*(p.name for p in base.glob("SOURCES*.md"))]:
             shutil.copyfile(base/doc,app/doc)
         # Exécuter le paquet depuis un autre répertoire, sans les modules du projet.
         result=root/"essai hors ligne"

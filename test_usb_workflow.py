@@ -10,6 +10,7 @@ import io
 import json
 from pathlib import Path
 import shlex
+import struct
 import sys
 import tempfile
 import time
@@ -106,6 +107,11 @@ class USBCliWorkflow(unittest.TestCase):
                 return "Warning: Activity not started, existing task brought to front\nStatus: ok"
             return "Status: ok\nLaunchState: COLD\nActivity: " + args[5] + "\nComplete"
         self.assertTrue(self.sent and not self.reject, "No sampling before a confirmed launch request")
+        if args == ("shell", "dumpsys", "window", "windows"):
+            return "mCurrentFocus=Window{ab123 u0 " + pkg + "/.PpssppActivity}"
+        if args == ("exec-out", "screencap"):
+            self.assertTrue(options.get("raw"))
+            return struct.pack("<III", 128, 128, 1) + b"USB_PRIVATE_FRAME".ljust(128 * 128 * 4, b"\0")
         if args == ("shell", "pidof", pkg):
             return "121"
         if self.ps3 and args == ("shell", "pidof", pkg + ":emu"):
@@ -135,7 +141,9 @@ class USBCliWorkflow(unittest.TestCase):
         self.assertNotIn(SERIAL, stdout.getvalue())
         for file in self.out.rglob("*"):
             if file.is_file():
-                self.assertNotIn(SERIAL.encode(), file.read_bytes())
+                data = file.read_bytes()
+                self.assertNotIn(SERIAL.encode(), data)
+                self.assertNotIn(b"USB_PRIVATE_FRAME", data)
         return code
 
     def report(self, pattern):
@@ -168,6 +176,7 @@ class USBCliWorkflow(unittest.TestCase):
     def test_verified_request_never_marks_a_game_as_playable(self):
         self.assertEqual(self.execute("--run"), 0)
         diag, game, row = self.read_reports()
+        self.assertIn("Verify the game manually", row["Review"])
         self.assertIn(PSP_INTENT, self.calls)
         self.assertTrue(diag["lancement_accepte"])
         self.assertTrue(diag["historique_accessible"])
@@ -178,6 +187,16 @@ class USBCliWorkflow(unittest.TestCase):
         self.assertEqual(float(row["RAM min (MiB)"]), 512)
         self.assertNotEqual(game["status"], "Manually verified")
         self.assertEqual(diag["images_analysees"], 0)
+        self.assertNotIn(("exec-out", "screencap"), self.calls)
+
+    def test_opt_in_dark_screen_sampling_needs_review(self):
+        self.assertEqual(self.execute("--run", "--screen"), 0)
+        diag, game, row = self.read_reports()
+        self.assertGreaterEqual(diag["images_analysees"], 4)
+        self.assertEqual(diag["images_analysees"], self.calls.count(("exec-out", "screencap")))
+        self.assertTrue(all(sample["noir"] for sample in diag["mesures"]))
+        self.assertEqual(row["Observation"], "non_concluant")
+        self.assertEqual(game["status"], "Review needed")
 
     def test_resume_rechecks_live_version_without_launching_twice(self):
         self.assertEqual(self.execute("--run"), 0)
@@ -207,6 +226,7 @@ class USBCliWorkflow(unittest.TestCase):
         self.assertEqual(self.execute("--run"), 2)
         diag, game, row = self.read_reports()
         self.assertIn(PSP_INTENT, self.calls)
+        self.assertIn("rejected", row["Review"])
         self.assertFalse(diag["lancement_accepte"])
         self.assertEqual(diag["mesures"], [])
         self.assertEqual(row["Observation"], "non_concluant")
