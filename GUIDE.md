@@ -1,4 +1,4 @@
-# RP6 Companion 3.1 preview
+# RP6 Companion 3.2 preview
 
 [Guide en français](LISEZ-MOI.md) · [Evidence and limits](SOURCES.md) · [Report a finding](CONTRIBUTING.md)
 
@@ -9,13 +9,60 @@
 | Setup | How to start |
 |---|---|
 | Windows x64, build the EXE locally | Double-click **Construire_Windows.bat** in the extracted source ZIP. Accept the downloads with **Y** or **O**. The builder tests the app and opens the **RP6-Companion** folder. Start **RP6-Companion.exe**. Keep its folder intact. [Local build guide](WINDOWS.md) |
-| Windows x64, completed GitHub build | When the [Windows build](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml) succeeds, sign in and download **RP6-Companion-3.1-dev-Windows-x64.zip**. Extract it and open **RP6-Companion.exe**. |
+| Windows x64, completed GitHub build | When the [Windows build](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml) succeeds, sign in and download **RP6-Companion-3.2-dev-Windows-x64.zip**. Extract it and open **RP6-Companion.exe**. |
 | Windows x64 source ZIP, no Python installed | Extract the whole ZIP and open **Start_Windows.bat** on a current Windows system with Windows PowerShell 5.1 and tar.exe. Agree to the first download with **Y** or **O**. The script checks the SHA-256 from the [pinned Astral manifest](https://github.com/astral-sh/uv/blob/26bb5c78b06c26b55bf29f766eeb5ab703ad0f1d/crates/uv-python-managed/download-metadata.json#L82515-L82516). The archive stays in `%LOCALAPPDATA%\RP6Companion` for offline use. The temporary runtime is removed on normal exit. |
 | Source with Python installed | Use Python 3.10+ with Tcl/Tk. Run `python3 retroid_audit.py` from the extracted folder. On Windows use `py -3 retroid_audit.py` or **Lancer_Retroid.bat**. |
 
 The app follows the system language for French, otherwise it starts in English. Change **English / Français** in the top right when idle. Open a freshly generated report to see the new language. User notes, game names, paths, public IDs, technical fields and machine-readable status codes keep their original values.
 
 Try **Settings → Demo → Open report** before scanning. The sample library contains eight fictional records, including an original and its conversion. Choose a private output folder, separate from your games. Keep that folder for subsequent scans and tests.
+
+## Home and family library
+
+**Home → Try demo** opens a sample gallery. With demo active, **Kids mode** shows two fictional selections. Return to **Load my games** or run a real scan. **Gallery** combines your last nonempty PC and USB inventories. Choose a tile to open its settings. Use arrow keys, search, system filter, favorites and the compatibility sort. The report and gallery should stay together.
+
+1. Choose a scanned base game in **Settings → Favorite & access**. Set a favorite or attach your own JPEG or PNG up to 2 MiB. Keep the parent gallery private. It embeds images with their metadata up to a total of 48 MiB before encoding. Other covers use initials.
+2. Play the exact copy, check controls, sound, saving and reloading, then use **Record a test**. Confirm the ID where needed and enter the emulator version and notes. After manual validation, explicitly approve that copy under **Favorite & access**. An automated launch can never grant access.
+3. Reopen **Home → Kids mode**. This standalone HTML shelf lists approved, manually verified games with initials and console names. No artwork, file paths, parent links, test notes or emulator controls are included. It is an offline chooser. Launch games in the emulator or frontend. Android and other apps remain accessible.
+4. New scans, linked tests and changes to approval clear generated local kids pages. Regenerate after each change. Close old browser tabs and replace previously shared copies yourself. Empty scans keep historical data for recovery and exclude the affected inventory from the kids shelf. Rescan after changes on disk. A new copy or manual test needs its own approval.
+
+## Device and firmware
+
+After setting up ADB, **Home → Device & emulators** reads the connected device and saves a private text report with model, build, Android security patch, usable memory, visible external volumes and known emulator versions. A missing entry can reflect Android permissions or a different package name. There is no need to change the firmware.
+
+**Inspect OTA** reads only the text metadata from an Android update ZIP or a standalone metadata file. The fields describe required and target builds. They cannot establish authenticity, memory variant, installation safety or performance. The tool never installs the update or extracts the payload. After a vendor update, record a fresh baseline. Check stick directions, vibration, display orientation and TV output. Only compare settings within one firmware revision.
+
+## Compare settings
+
+1. Set a single option in your emulator. Start a linked test or a guided USB test. Repeat the same scene for the same duration after the initial compilation. Keep cooling, power mode and capture options consistent.
+2. In **Home → Compare settings**, fill in the scene, actual game version and first setting. Confirm and add the corresponding 3.2 diagnostic JSON files. Repeat for the next setting. Alternate at least three independent runs per setting. The app cannot verify what scene or options you used.
+3. The tool rejects mismatched runs, duplicate IDs and inconclusive or incident reports. Review rejected runs separately and rule out unstable settings even if other runs were faster. The comparator ranks the median of Android frame-interval 95th percentiles when all samples qualify. Otherwise it ranks only median peak foreground PSS memory. Android timing can include menus and cannot establish game FPS. Ranges may overlap. Save a private comparison JSON for retesting. No emulator settings are overwritten.
+
+Keep USB reports private. Diagnostics include a stable device matching hash derived from the USB serial, package versions and game labels. The raw serial is omitted. Self-tests and demos use synthetic inputs.
+
+## Copy to a mounted microSD
+
+Use **Home → Sync microSD** with a card reader. For a practice run, use two empty PC folders and one small sample file. Choose dedicated source and destination trees. All files including hidden files and sidecars are included. Close other writers. MTP devices and ADB paths cannot be used here.
+
+Choose **Preview**. Matching files and card-only files are untouched. By default, different files at the same path are kept on the card. Only enable replacement with a third separate backup directory, preferably on another disk. The app checks available space, rechecks the plan, verifies SHA-256 backups under a fresh RP6 folder, then applies file by file after confirmation. Allow extra space for filesystem overhead. FAT32 cannot store individual files of 4 GiB or more. Repeated reads of a large library take time.
+
+If interrupted, previously completed files remain. Keep backups. Inspect any partial file, preview again and restore originals from the backup folder if necessary. Eject safely. The tool does not move saves out of private emulator folders or synchronize deletions.
+
+## Command line examples for 3.2
+
+From the source folder with Python installed, run any of the following. Add `--lang fr` for French.
+
+```text
+python retroid_audit.py gallery --demo --out results
+python retroid_audit.py gallery --kids --out results
+python retroid_audit.py compare --demo
+python retroid_audit.py compare --scene Bridge --revision 1.0 --run 1x diagnostic-a.json --run 2x diagnostic-b.json
+python retroid_audit.py device --out results
+python retroid_audit.py ota update.zip
+python retroid_audit.py sync-sd --source Games --card Card
+```
+
+The last command previews. Add `--apply` to copy. To replace conflicts, add both `--replace --backup Backups` and preview again before applying.
 
 ## Check your setup
 

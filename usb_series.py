@@ -18,6 +18,7 @@ import bibliotheque as lib
 import collection_rp6
 import conseils
 import diagnostic_usb as usb
+import device_rp6
 import identification as ids
 import i18n
 import lanceurs_usb as launch
@@ -93,7 +94,7 @@ def inventory(r,device,folders,out,stop,say):
         if (i+1)%10==0: say(f"USB · {i+1}/{len(games)}")
     check_stop(stop)
     if dev.call("get-state")!="device": raise RuntimeError("Connexion USB interrompue.")
-    decorated=collection_rp6.save(r,out,"USB",games) if games else []
+    decorated=collection_rp6.save(r,out,"USB",games)
     return Live(dev,roots,decorated,rows,stamps)
 
 def _args(game,pkg,root):
@@ -123,6 +124,10 @@ def _already(history,dev,pkg,versions,seconds,screen):
     if type(delay) not in (int,float) or not 0<=delay<=duration or round(duration-delay,1)<seconds: return False
     if screen and (not data.get("images_analysees") or not any(type(s.get("noir")) is bool for s in focused)):
         return False
+    if not data.get("firmware"): return False
+    if "firmware" not in versions:
+        versions["firmware"]=device_rp6.identity(dev)["firmware"]
+    if data["firmware"]!=versions["firmware"]: return False
     if pkg not in versions:
         versions[pkg]=usb._app_version(dev.call("shell","dumpsys","package",pkg,optional=True),pkg)
     name,code=versions[pkg]
@@ -187,12 +192,22 @@ def run(r,live,requests,out,seconds,screen,stop,say,wait=120,lang="en"):
     completed=0
     with report.open("x",encoding="utf-8-sig",newline="") as f:
         writer=csv.writer(f,delimiter=";")
-        writer.writerow(["Game","Platform","File","Package","Version","Observation","Seconds","Foreground PSS peak (MiB)","RAM min (MiB)","Review"])
+        writer.writerow(["Game","Platform","File","Package","Version","Observation","Seconds","Foreground PSS peak (MiB)","RAM min (MiB)","Review",
+                         "Model","Android","Firmware","Security patch","Version code","Android exit codes",
+                         "Exit history available","Foreground PSS median (MiB)","Frame source",
+                         "Estimated Android frames/s (game FPS may differ)","Sampled intervals",
+                         "Sampled time (s)","P95 interval (ms)","Run ID"])
         def log(g,item,result):
             vals=[g["title"],g["system"],g["path"],item.package,result.get("version"),
                   result.get("etat_observation","skipped"),result.get("duree_observee_s"),
                   result.get("pss_premier_plan_max_mio"),result.get("ram_disponible_premier_plan_min_mio"),
-                  i18n.text(result.get("bilan",item.reason),lang)]
+                  i18n.text(result.get("bilan",item.reason),lang),
+                  result.get("modele_android"),result.get("version_android"),result.get("firmware"),
+                  result.get("correctif_android"),result.get("version_code"),
+                  ", ".join(map(str,result.get("codes_sortie_android",[]))),result.get("historique_accessible"),
+                  result.get("pss_premier_plan_mediane_mio"),result.get("cadence_source"),result.get("cadence_ips"),
+                  result.get("cadence_intervalles"),result.get("cadence_duree_s"),result.get("cadence_p95_ms"),
+                  result.get("run_id")]
             writer.writerow([r.csvsafe(x) for x in vals])
             f.flush()
         for item in requests:
@@ -227,6 +242,7 @@ def run(r,live,requests,out,seconds,screen,stop,say,wait=120,lang="en"):
                 result=dev.observe(pkg,out,seconds,g["title"],screen,stop,say,
                                    game_key=g["game_key"],launch_action=open_game,wait_seconds=40)
                 log(g,item,result)
+                say(device_rp6.summary(result,lang))
                 if result.get("lancement_accepte") is True and not result.get("interrompu"): completed+=1
                 if result.get("interrompu") or stop(): break
             except InterruptedError: break
@@ -254,8 +270,8 @@ def cli(r,argv):
                                                  "Preferred installed package if several are available"))
     p.add_argument("--seconds",type=int,default=60,help=pick("Secondes par jeu (15 à 1800)","Seconds per game (15 to 1800)"))
     p.add_argument("--limit",type=int,default=1,help=pick("Nombre maximal de lancements, 1 par défaut","Maximum launches, default 1"))
-    p.add_argument("--resume",action="store_true",help=pick("Ignorer les observations terminées avec la même version",
-                                                         "Skip completed observations for the same version"))
+    p.add_argument("--resume",action="store_true",help=pick("Ignorer les essais terminés avec les mêmes versions de l’émulateur et du micrologiciel",
+                                                         "Skip completed tests with matching firmware and emulator versions"))
     p.add_argument("--screen",action="store_true",help=pick("Analyser la luminosité en mémoire pendant les essais",
                                                         "Sample screen brightness in memory during tests"))
     p.add_argument("--run",action="store_true",help=pick("Demander les lancements. Sans cette option, seul l’inventaire est lu.",

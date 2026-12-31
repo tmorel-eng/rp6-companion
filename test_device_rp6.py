@@ -1,0 +1,165 @@
+"""Synthetic ADB inventory and Android frame timing. No ADB executable required."""
+import json
+from pathlib import Path
+import shlex
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import device_rp6 as rp
+import diagnostic_usb as usb
+from test_diagnostic import GAME, HEAD, PKG, RENDER, Scenario
+
+
+class Inventory(unittest.TestCase):
+    def test_inventory_privacy_and_versions(self):
+        serial = "SIMULATED_SERIAL"
+        props = {"ro.product.model": "Retroid Pocket 6", "ro.product.brand": "Retroid",
+                 "ro.build.version.release": "14", "ro.build.display.id": "RP6.1",
+                 "ro.build.version.incremental": "123", "ro.build.version.security_patch": "2026-03-05"}
+        variants = ["org.ppsspp.ppssppgold", "xyz.aethersx2.tturnip", "com.retroarch.aarch64"]
+        calls = []
+
+        def run(cmd, **kwargs):
+            calls.append(cmd)
+            if len(calls) == 1:
+                self.assertEqual(cmd, ["dummy", "-d", "get-serialno"])
+                data = serial
+            else:
+                self.assertEqual(cmd[:3], ["dummy", "-s", serial])
+                args = cmd[3:]
+                if args[:2] == ["shell", "getprop"]:
+                    data = props[args[2]]
+                elif args == ["shell", "cat", "/proc/meminfo"]:
+                    data = "MemTotal: 7340032 kB"
+                elif args == ["shell", "ls", "-1", "/storage"]:
+                    data = "BABA-1234\nemulated\nself\nBAD0-1234;cat\nprivate"
+                elif args == ["shell", "pm", "list", "packages"]:
+                    data = "\n".join("package:" + x for x in variants + ["com.private.eden.client"])
+                elif args[:3] == ["shell", "dumpsys", "package"]:
+                    self.assertIn(args[3], variants)
+                    data = f"Package [{args[3]}]\n  versionName=1.3.2\n  versionCode=104\n  secret={serial}"
+                else:
+                    self.assertEqual(args, ["get-state"])
+                    data = "device"
+            return subprocess.CompletedProcess(cmd, 0, data.encode(), b"")
+
+        with patch.object(usb.subprocess, "run", run):
+            info = rp.inspect(usb.Device("dummy"))
+        self.assertTrue(info["rp6"])
+        self.assertEqual(info["ram_totale_mio"], 7168)
+        self.assertEqual(info["sd_roots"], ["/storage/BABA-1234"])
+        self.assertEqual(info["firmware"], "RP6.1 / 123")
+        self.assertEqual(info["correctif_android"], "2026-03-05")
+        self.assertEqual([x["paquet"] for x in info["emulators"]], sorted(variants))
+        self.assertTrue(all(x["version_code"] == 104 for x in info["emulators"]))
+        self.assertNotIn(serial, json.dumps(info))
+        with tempfile.TemporaryDirectory() as folder:
+            for lang, word in (("en", "Security patch"), ("fr", "Correctif de sécurité")):
+                data = rp.save(info, folder, lang).read_text("utf8")
+                self.assertIn(word, data)
+                self.assertIn("PPSSPP Gold", data)
+                self.assertNotIn(serial, data)
+                self.assertNotIn("private", data)
+
+    def test_no_guessing_from_brand_or_substring(self):
+        dev = usb.Device("dummy")
+        for model, brand, expected in (("RP6", "Retroid", True), ("RP6", "RETROIDPOCKET", True), ("RP6", "other", False),
+                                      ("Retroid Pocket 6 Pro", "Retroid", False),
+                                      ("Retroid Pocket 5", "Retroid", False), ("", "", False)):
+            with patch.object(dev, "call", side_effect=[model, brand, "", "", "bad", ""]):
+                info = rp.identity(dev)
+            self.assertEqual(info["rp6"], expected)
+            self.assertIsNone(info["firmware"])
+            self.assertIsNone(info["correctif_android"])
+        with patch.object(dev, "call") as call, self.assertRaises(InterruptedError):
+            rp.inspect(dev, lambda: True)
+        call.assert_not_called()
+
+    def test_no_transport_fallback_on_ambiguous_or_missing_usb(self):
+        with patch.object(usb.subprocess, "run", return_value=subprocess.CompletedProcess(
+                [], 1, b"", b"more than one device: PRIVATE")) as run:
+            with self.assertRaises(RuntimeError) as err:
+                rp.inspect(usb.Device("dummy"))
+            self.assertNotIn("PRIVATE", str(err.exception))
+            run.assert_called_once()
+
+
+LAYER = f"SurfaceView[{PKG}/.EmulatorActivity](BLAST)#84"
+
+
+def surface_dump(start):
+    rows = [f"1\t{start + i*20_000_000}\t1" for i in range(101)]
+    return "\n".join(["16666667", "0 0 0", *rows, "1 9223372036854775807 1"])
+
+
+def gfx_dump(start):
+    rows = [f"0,1,{start + i*20_000_000}," for i in range(101)]
+    return "\n".join([f"** Graphics info for pid 731 [{RENDER}] **", "---PROFILEDATA---",
+                      "Flags,Vsync,FrameCompleted,", *rows, "1,1,1,", "---PROFILEDATA---"])
+
+
+class Frames(unittest.TestCase):
+    def test_observer_excludes_baseline_and_reports_only_intervals(self):
+        for source in ("gfxinfo", "SurfaceFlinger"):
+            dev = Scenario([GAME], HEAD, HEAD)
+            dev._bind("SIMULATED_SERIAL")
+            call = dev.call
+            clock = [0]
+
+            def read(*args, **kwargs):
+                start = 10_000_000_000 + int(clock[0] * 1e9)
+                if args[:3] == ("shell", "dumpsys", "SurfaceFlinger"):
+                    if args[3] == "--list":
+                        return LAYER if source == "SurfaceFlinger" else "Permission Denial"
+                    self.assertEqual(args[3:], ("--latency", shlex.quote(LAYER)))
+                    return surface_dump(start)
+                if args[:3] == ("shell", "dumpsys", "gfxinfo"):
+                    self.assertEqual(source, "gfxinfo")
+                    self.assertEqual(args[3:], ("731", "framestats"))
+                    return gfx_dump(start)
+                return call(*args, **kwargs)
+
+            def tick(delay):
+                clock[0] = round(clock[0] + delay, 3)
+
+            dev.call = read
+            with (tempfile.TemporaryDirectory() as folder, patch.object(usb.time, "sleep", tick),
+                  patch.object(usb.time, "monotonic", lambda: clock[0])):
+                data = dev.observe(PKG, Path(folder), 16, "test", False, lambda: False, lambda s: None)
+                raw = next(Path(folder).glob("diagnostic-*.json")).read_text("utf8")
+            self.assertNotIn("SIMULATED_SERIAL", raw)
+            self.assertNotIn(LAYER, raw)
+            self.assertRegex(data["device_key"], r"^[0-9a-f]{32}$")
+            self.assertRegex(data["run_id"], r"^[0-9a-f]{32}$")
+            self.assertEqual(data["cadence_source"], source)
+            self.assertEqual(data["cadence_intervalles"], 300)
+            self.assertEqual(data["cadence_duree_s"], 6)
+            self.assertEqual(data["cadence_ips"], 50)
+            self.assertEqual(data["cadence_p95_ms"], 20)
+            self.assertIn("In-game FPS", rp.summary(data))
+            self.assertIn("FPS internes", rp.summary(data, "fr"))
+
+    def test_unrelated_or_ambiguous_profiles(self):
+        self.assertIsNone(usb._surface(LAYER + ";echo x", PKG, GAME[0]))
+        self.assertIsNone(usb._surface(LAYER + "\n" + LAYER + "9", PKG, GAME[0]))
+        self.assertIsNone(usb._surface(LAYER, PKG + ".extra", GAME[0]))
+        self.assertIsNone(usb._surface(LAYER, PKG, "MainActivity"))
+        self.assertFalse(usb._present_times("16666667\n0 0 0\n1 9223372036854775807 1"))
+        self.assertFalse(usb._present_times("16666667\n2 1 4\nerror"))
+        raw = gfx_dump(1)
+        self.assertFalse(usb._gfx_times(raw, PKG, 731))
+        self.assertFalse(usb._gfx_times(raw, RENDER, 732))
+        self.assertFalse(usb._gfx_times(raw + raw, RENDER, 731))
+        self.assertFalse(usb._gfx_times(raw.replace("FrameCompleted", "Foo"), RENDER, 731))
+
+    def test_stale_frames_and_changed_pid(self):
+        dev = usb.Device("dummy")
+        tracker = usb._Cadence()
+        with patch.object(dev, "call", side_effect=[LAYER, surface_dump(1), LAYER, surface_dump(1),
+                                                   LAYER, surface_dump(4_000_000_000)]):
+            for pid in (731, 731, 732):
+                tracker.poll(dev, PKG, GAME[0], RENDER, {pid})
+        self.assertIsNone(tracker.metrics()["cadence_ips"])
+        self.assertEqual(tracker.metrics()["cadence_intervalles"], 0)

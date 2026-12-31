@@ -2,6 +2,20 @@
 
 A diagnostic describes one observation of an Android package. A game key associates the report with a local library entry chosen by the user. **Check the edition, gameplay, audio, controls and save reload on the console.** A visible activity, a successful launch request or moving pixels cannot verify them.
 
+## Read-only device inventory
+
+The device report reads individual Android properties for model, brand, release, display build ID, incremental build and security patch. It recognizes the reported name Retroid Pocket 6, or RP6 and Pocket 6 with the Retroid brand. This is a model check. It cannot authenticate hardware or prove an exact physical RAM capacity. A missing build or patch stays unavailable.
+
+Only conventional external volume names such as `/storage/BABA-1234` are listed. Android can expose USB media as well as a microSD card. No games are scanned and no folder access is granted by this report. Use the actual games subfolder already granted in the emulator. The inventory looks for recognized package families, including [supported launcher variants](SOURCES-LANCEURS.md), then reads each match's version name and code separately. Some forks reuse package names. An installed package does not prove that the app can launch a particular game.
+
+## Sampled Android rendering
+
+The observer looks for a single SurfaceView belonging to the foreground package and activity. It reads `dumpsys SurfaceFlinger --list` and the matching layer's `--latency` output. The second column contains actual presentation timestamps. The first line is a display refresh period and never supplies a measurement. If the layer or presentation data is unavailable, the observer tries `dumpsys gfxinfo PID framestats`. It accepts a single matching PID and process profile and uses completed frames with zero flags. It never resets either counter.
+
+The first sample establishes a baseline. Each consecutive sample must match the source, process, PID, activity and layer. The observer keeps only new timestamps and measures intervals inside each new group. A group needs at least ten intervals spanning 0.25 to 20 seconds and a mean rate of at most 500 frames per second. It ignores gaps between groups because Android's recent-frame buffers can wrap between polls. The report uses SurfaceFlinger when available and keeps the two sources separate. It records the count and total duration of sampled intervals, the count divided by this duration and the 95th percentile of interval length. Missing, stale or ambiguous data can leave the estimate unavailable.
+
+**These samples can cover only part of the test.** Android UI frames can include overlays or menus. Vulkan and OpenGL rendering can bypass the Android UI frame pipeline. Verify in-game FPS with the emulator's own counter. ADB polling and optional visual analysis can affect performance.
+
 ## What the observer measures
 
 - The observer records the Android model, app version name and numeric version code if exposed. A missing value stays unknown. The kernel's MemTotal is usable system memory and can be lower than the advertised 8 GB. MemAvailable reflects the whole device.
@@ -10,8 +24,8 @@ A diagnostic describes one observation of an Android package. A game key associa
 - A launch callback runs after the initial exit history snapshot and must return the Boolean value True. Rejection skips every measurement. If the same activity stays at the front throughout an automatic launch, the report remains inconclusive. The observer never force-stops an app or changes settings.
 - Both exit snapshots must be readable. The observer compares the Android timestamps and checks the interval against elapsed time, allowing five seconds for clock reads. It discards stale entries, even if Android revised the reason or changed their order. A bad clock, restricted access or a late report can hide a real incident.
 - Exit attribution checks the package, process and observed process IDs. A short-lived aPS3e renderer can exit before it is sampled. If the app was visible and no renderer PID was observed, its new :emu event is still recorded as an app-level clue. A memory-pressure kill requires Android reason 3. Low available RAM alone does not establish a kill.
-- ADB selects a single USB device with `-d get-serialno`. Both manual sessions and series use its serial with `-s` for subsequent operations, including cleanup of verified test transfers. Disconnecting it never selects another device automatically. Reports stay local. Keep the report folder private, as labels and filenames can include personal information.
-- Resume checks the observed emulator version and the duration starting from the first detected emulation activity. Time spent in a separate launcher menu does not count. At least three foreground samples are required. If image analysis is requested, at least one of those samples must include a brightness result.
+- ADB selects a single USB device with `-d get-serialno`. Both manual sessions and series use its serial with `-s` for subsequent operations, including cleanup of verified test transfers. Disconnecting it never selects another device automatically. The diagnostic stores a stable hash derived from the serial for local comparisons. Treat this as a persistent identifier. The text inventory omits it. Reports stay local. Keep the report folder private, as labels and filenames can include personal information.
+- Resume requires a known matching firmware build, then checks the observed emulator version and the duration starting from the first detected emulation activity. Time spent in a separate launcher menu does not count. At least three foreground samples are required. If image analysis is requested, at least one of those samples must include a brightness result.
 
 ## Paths and binary data
 
@@ -30,6 +44,11 @@ The JSON keys are stable across languages. The field jeu_valide is always false.
 
 ## Primary references
 
+- [AOSP, Android Build properties](https://android.googlesource.com/platform/frameworks/base/+/main/core/java/android/os/Build.java)
+- [AOSP, SurfaceFlinger layer list and latency output](https://android.googlesource.com/platform/frameworks/native/+/refs/heads/main/services/surfaceflinger/SurfaceFlinger.cpp)
+- [AOSP, FrameTracker timestamp columns and pending frames](https://android.googlesource.com/platform/frameworks/native/+/refs/heads/main/services/surfaceflinger/FrameTracker.cpp)
+- [AOSP, graphics statistics by process](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/services/core/java/com/android/server/am/ActivityManagerService.java)
+- [Android Developers, rendering and limits for OpenGL and Vulkan](https://developer.android.com/topic/performance/issues/render)
 - [Android Developers, ADB device selection and shell commands](https://developer.android.com/tools/adb)
 - [AOSP, ADB shell and exec-out argument handling on the host](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/client/commandline.cpp)
 - [AOSP, ADB argument escaping](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/adb_utils.cpp)

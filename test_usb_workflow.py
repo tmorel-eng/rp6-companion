@@ -50,6 +50,7 @@ class USBCliWorkflow(unittest.TestCase):
         self.calls = []
         self.now = 0.0
         self.ps3 = False
+        self.firmware = 'RP6.1'
         self.reject = False
         self.busy = False
         self.memory_latency = 0.0
@@ -89,6 +90,11 @@ class USBCliWorkflow(unittest.TestCase):
             return f"Package [{pkg}]\n  versionName=1.2.3\n  versionCode=456"
         if args == ("shell", "getprop", "ro.product.model"):
             return "Retroid Pocket 6"
+        if args[:2]==("shell","getprop"):
+            return {"ro.product.brand":"Retroid","ro.build.display.id":self.firmware,
+                    "ro.build.version.release":"14","ro.build.version.security_patch":"2026-01-05"}.get(args[2],"")
+        if args[:3] in (("shell","dumpsys","SurfaceFlinger"),("shell","dumpsys","gfxinfo")):
+            return ""
         if args == ("shell", "date", "+%Y-%m-%dT%H:%M:%S.%3N"):
             return self.clock().isoformat(timespec="milliseconds")
         if args == ("shell", "dumpsys", "activity", "activities"):
@@ -211,6 +217,15 @@ class USBCliWorkflow(unittest.TestCase):
         self.assertIn(("shell", "dumpsys", "package", PSP), self.calls)
         self.assertEqual(len(list(self.out.glob("diagnostic-*"))), 1)
         self.assertEqual(len(list(self.out.glob("serie-*"))), 1)
+
+    def test_resume_rechecks_live_firmware(self):
+        self.assertEqual(self.execute("--run"), 0)
+        self.sent = False
+        self.firmware = "RP6.2"
+        self.assertEqual(self.execute("--run", "--resume"), 0)
+        self.assertTrue(self.sent)
+        observations = [json.loads(p.read_bytes()) for p in self.out.glob("diagnostic-*.json")]
+        self.assertEqual(sorted(row["firmware"] for row in observations), ["RP6.1", "RP6.2"])
 
     def test_memory_polling_latency_does_not_repeat_a_full_observation(self):
         self.memory_latency = 0.3

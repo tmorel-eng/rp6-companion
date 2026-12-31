@@ -74,7 +74,7 @@ rem The command is split into quoted lines for readability in cmd.exe.
  "    [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;" ^
  "    $client=New-Object Net.WebClient;" ^
  "    try {" ^
- "      $client.Headers['User-Agent']='RP6-Companion/3.1';" ^
+ "      $client.Headers['User-Agent']='RP6-Companion/3.2';" ^
  "      $remote=$client.OpenRead($url);" ^
  "      try {" ^
  "        $file=[IO.File]::Open($part,'CreateNew','ReadWrite','None');" ^

@@ -1,12 +1,12 @@
 name: Portable Windows app
 on:
   push:
-    branches: [develop/comparaison-conversions, main]
+    branches: [develop/3.2, develop/comparaison-conversions, main]
   workflow_dispatch:
 # Keep just the newest build for each preview branch.
 concurrency:
   group: rp6-packaging-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/develop/comparaison-conversions' }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/develop/') }}
 permissions:
   contents: read
 env:
@@ -28,7 +28,9 @@ jobs:
         run: |
           out="$RUNNER_TEMP/rp6 smoke"
           xvfb-run -a /usr/bin/python3 windows_portable.py --autotest "$out"
+          xvfb-run -a /usr/bin/python3 -c 'from test_gallery import desktop_probe; import sys; desktop_probe(sys.argv[1])' "$out"
           for lang in en fr; do
+            /usr/bin/python3 -c 'from test_gallery import browser_probe; import sys; browser_probe(sys.argv[1])' "$out/$lang"
             page=("$out/$lang"/exemple-*.html)
             url=$(/usr/bin/python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).as_uri())' "${page[0]}")
             for width in 1366 480; do
@@ -37,6 +39,12 @@ jobs:
               grep -q 'id="count"[^>]*>8 / 8<' "$out/dom"
               grep -q 'href="#fiche-2"[^>]*aria-current="true"' "$out/dom"
               if [ "$width" = 480 ]; then grep -q 'class="js detail"' "$out/dom"; fi
+              for view in gallery kids; do
+                probe=$(/usr/bin/python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).as_uri())' "$out/$lang/$view-probe.html")
+                google-chrome --headless --disable-background-networking --no-first-run \
+                  --window-size="$width,800" --dump-dom "$probe" > "$out/dom"
+                grep -q '<body data-tested="yes">' "$out/dom"
+              done
             done
           done
   portable:
@@ -52,6 +60,8 @@ jobs:
           python-version: '3.12'
           architecture: x64
       - run: python -m unittest discover -v
+      - name: Check both languages in the new desktop dialogs
+        run: python -c "from test_gallery import desktop_probe; import tempfile; desktop_probe(tempfile.gettempdir())"
       - name: Install verified build wheels
         run: |
           python -I -m pip --isolated install --only-binary=:all: --require-hashes -r windows-build.txt

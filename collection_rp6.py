@@ -35,21 +35,36 @@ def _validate(r,g,source):
     return row
 
 def save(r,out,source,games):
-    if not games: return []
     if source not in SOURCES: raise ValueError("Unknown source")
     path=out/"collection"/(source+".json")
     r.safe_output(out,path)
+    if not games:
+        # Keep the last nonempty inventory for recovery and settings, but never
+        # republish it to the kids shelf after a successful empty scan.
+        if path.is_file():
+            import gallery
+            gallery.invalidate(out)
+            marker=path.with_suffix(".empty")
+            r.safe_output(out,marker)
+            if not marker.exists():
+                with marker.open("x", encoding="ascii") as f: f.write("empty")
+        return []
     when=datetime.now().strftime("%Y-%m-%d %H:%M")
     rows=[_validate(r,g,source) for g in games]
     if len({g["game_key"] for g in rows})!=len(rows): raise ValueError("Duplicate catalogue key")
     data=json.dumps(dict(schema=1,date=when,games=rows),
                     ensure_ascii=False).encode("utf-8")
     if len(data)>_LIMIT: raise ValueError("Library over 64 MiB")
+    import gallery
+    gallery.invalidate(out)
     path.parent.mkdir(parents=True,exist_ok=True)
     tmp=path.with_name(uuid.uuid4().hex+".tmp")
     try:
         with tmp.open("xb") as f: f.write(data)
         os.replace(tmp,path)
+        marker=path.with_suffix('.empty')
+        r.safe_output(out,marker)
+        if marker.is_file() and marker.stat().st_size==5 and marker.read_bytes()==b'empty': marker.unlink()
     finally:
         tmp.unlink(missing_ok=True)
     return [dict(g,origin=source,inventory_date=when) for g in rows]

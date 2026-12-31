@@ -33,7 +33,8 @@ FILES = (
     "ppsspp_data.py", "rapport.py", "retroid_audit.py", "rp6_check.py", "sony_disc.py", "titres.py",
     "titres_en.py", "translate_advice.py", "translate_conversion.py", "translate_data.py",
     "ui_en.py", "usb_series.py", "verifier_bases.py", "windows_offline.py",
-    "windows_portable.py",
+    "windows_portable.py", "gallery.py", "companion_cli.py", "ota_info.py", "device_rp6.py",
+    "benchmark_ui.py", "benchmarks.py", "sync_sd.py", "sync_ui.py", "shelf_ui.py",
 )
 
 

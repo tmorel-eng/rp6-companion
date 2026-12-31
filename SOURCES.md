@@ -1,4 +1,4 @@
-# Sources and validation for RP6 Companion 3.1
+# Sources and validation for RP6 Companion 3.2
 
 The goal is a repeatable starting configuration for the [Retroid Pocket 6](https://www.goretroid.com/collections/frontpage/products/retroid-pocket-6-handheld) with 8 GB of RAM. Start with the emulator's defaults. Compare one change at a time in the same scene after initial compilation. Check that the setting exists in the installed build before trying it.
 
@@ -72,3 +72,9 @@ Run `python3 -m unittest discover -v` offline without a console. Two optional ex
 - `WUX_READER` points to an independent verifier taking the WUX and original WUD paths. It must return zero only for an exact match. The initial test used a comparator built with the [WudCompress reader](https://github.com/cemu-project/WudCompress).
 
 The tests simulate Tk widgets and ADB responses. The Switch workflow uses synthetic containers and a simulated conversion tool. Repeat the workflow on Windows and the handheld with the actual installed builds before relying on any game-specific result.
+
+## Firmware boundaries
+
+[Retroid's specifications](https://www.goretroid.com/products/retroid-pocket-6-handheld) list Android 13 and incremental OTA support. [Retroid's public software page](https://www.goretroid.com/pages/software) did not supply a verified complete 8 GB RP6 factory image during review. No vendor image was installed or tested. [LineageOS RP6 device configuration](https://github.com/LineageOS/android_device_retroidpocket_RP6) references joystick mapping, vibration, controller firmware and display calibration. These are useful regression checks after an update. The alternative OS cannot establish behavior on stock Android.
+
+The local OTA inspector implements the [AOSP text metadata fields](https://source.android.com/docs/core/ota/tools) for required and target builds. It reads a bounded metadata entry without mounting images, extracting a payload, changing the device or verifying signatures. Proprietary archive formats and binary-only metadata are outside its scope. A matching device name alone is insufficient to identify an 8 GB variant.
