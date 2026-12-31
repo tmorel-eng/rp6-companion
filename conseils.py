@@ -248,9 +248,9 @@ def personalise(g,history,lang="fr"):
     if g["kind"]=="conflit": g["status"]="À identifier"
     if g["kind"]=="complément": g["status"]="Complément"
 
-def advise(r,raw,out,mode="Équilibre",say=print,stop=lambda:False,ppsspp="",dolphin="",lang="fr"):
+def advise(r,raw,out,mode="Équilibre",say=print,stop=lambda:False,ppsspp="",dolphin="",lang="fr",*,history=None):
     if mode not in STRATEGIES: raise ValueError("Objectif inconnu")
-    history=records(out)
+    if history is None: history=records(out)
     games=[dict(game,notes=list(game["notes"])) for game in raw]
     for g in games: personalise(g,history.get(g["game_key"],[]),lang)
     linked=dict(ids.comparisons(games))

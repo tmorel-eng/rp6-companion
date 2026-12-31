@@ -62,6 +62,8 @@ def offline(r):
             require(len(json.loads(path.with_suffix(".json").read_bytes())["games"])==3,"JSON")
             require(path.with_suffix(".csv").stat().st_size>100,"CSV")
         import gallery
+        import presets
+        import coach
         import benchmarks
         import sync_sd
         import device_rp6
@@ -78,6 +80,11 @@ def offline(r):
         ota=base/"metadata"
         ota.write_text("pre-device=demo\npost-build-incremental=example",encoding="ascii")
         require(ota_info.inspect(ota)["pre-device"]=="demo","OTA")
+        for lang in ("fr","en"):
+            require("PPSSPP" in presets.demo(lang=lang,verify=True) and "Dolphin" in presets.overview(lang=lang),"Presets")
+            simulation=coach.export(r,out,lang=lang,demo=True).read_text("utf8")
+            require("DEMO-A" in simulation and "DEMO-B" in simulation and "FIFA 19" in simulation,"Optimizer")
+            require(len(coach.prepare(r,out,lang=lang))==3,"Optimization library")
         game=next(g for g in games if g["origin"]=="USB")
         require(not gallery.entries(out,games,kids=True),"Unapproved library")
         conseils.observation(out,game,"Validé à la main","synthetic",game["gid"],"fixture")
@@ -88,7 +95,7 @@ def offline(r):
         require(check["demo"] and check["repeated"] and not check["gameplay_tested"],"A/B")
         require(sync_sd.self_test(),"microSD")
     return {"wux_roundtrip":True,"sample_library":3,"languages":["en","fr"],"usb_simulation":True,
-            "ota_metadata":True,"kids_filter":True,"ab_comparison":True,"sd_backup":True}
+            "ota_metadata":True,"optimizer_demo":True,"preset_copies":True,"firmware_demo":True,"kids_filter":True,"ab_comparison":True,"sd_backup":True}
 
 
 def device_check(r,adb,folders,stop=lambda:False):

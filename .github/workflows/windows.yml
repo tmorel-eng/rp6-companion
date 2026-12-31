@@ -1,7 +1,7 @@
 name: Portable Windows app
 on:
   push:
-    branches: [develop/3.2, develop/comparaison-conversions, main]
+    branches: [develop/3.3, develop/3.2, develop/comparaison-conversions, main]
   workflow_dispatch:
 # Keep just the newest build for each preview branch.
 concurrency:
@@ -26,11 +26,13 @@ jobs:
       - run: /usr/bin/python3 -m unittest discover -v
       - name: Exercise Tk and both HTML layouts on synthetic records
         run: |
+          /usr/bin/python3 experiments/ppsspp/check.py
           out="$RUNNER_TEMP/rp6 smoke"
           xvfb-run -a /usr/bin/python3 windows_portable.py --autotest "$out"
           xvfb-run -a /usr/bin/python3 -c 'from test_gallery import desktop_probe; import sys; desktop_probe(sys.argv[1])' "$out"
           for lang in en fr; do
             /usr/bin/python3 -c 'from test_gallery import browser_probe; import sys; browser_probe(sys.argv[1])' "$out/$lang"
+            /usr/bin/python3 -c 'from test_coach import browser_probe; import sys; browser_probe(sys.argv[1])' "$out/$lang"
             page=("$out/$lang"/exemple-*.html)
             url=$(/usr/bin/python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).as_uri())' "${page[0]}")
             for width in 1366 480; do
@@ -39,7 +41,7 @@ jobs:
               grep -q 'id="count"[^>]*>8 / 8<' "$out/dom"
               grep -q 'href="#fiche-2"[^>]*aria-current="true"' "$out/dom"
               if [ "$width" = 480 ]; then grep -q 'class="js detail"' "$out/dom"; fi
-              for view in gallery kids; do
+              for view in gallery kids optimizer; do
                 probe=$(/usr/bin/python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).as_uri())' "$out/$lang/$view-probe.html")
                 google-chrome --headless --disable-background-networking --no-first-run \
                   --window-size="$width,800" --dump-dom "$probe" > "$out/dom"

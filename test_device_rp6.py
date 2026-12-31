@@ -11,13 +11,22 @@ import device_rp6 as rp
 import diagnostic_usb as usb
 from test_diagnostic import GAME, HEAD, PKG, RENDER, Scenario
 
+DISPLAY = (
+    'Display Devices: size=1\n  DisplayDeviceInfo{"Built-in Screen": uniqueId="local:PRIVATE", '
+    '1920 x 1080, modeId 2, renderFrameRate 30.0, defaultModeId 1, supportedModes '
+    '[{id=1, width=1920, height=1080, fps=60.0, alternativeRefreshRates=[119.88]}, '
+    '{id=2, width=1920, height=1080, fps=119.88, alternativeRefreshRates=[60.0]}], '
+    'colorMode 0, touch INTERNAL, type INTERNAL, state ON, committedState ON, FLAG_DEFAULT_DISPLAY}'
+)
+
 
 class Inventory(unittest.TestCase):
     def test_inventory_privacy_and_versions(self):
         serial = "SIMULATED_SERIAL"
         props = {"ro.product.model": "Retroid Pocket 6", "ro.product.brand": "Retroid",
                  "ro.build.version.release": "14", "ro.build.display.id": "RP6.1",
-                 "ro.build.version.incremental": "123", "ro.build.version.security_patch": "2026-03-05"}
+                 "ro.build.version.incremental": "123", "ro.build.version.security_patch": "2026-03-05",
+                 "ro.product.device": "demo", "ro.build.fingerprint": "demo/os/demo:14/XYZ/123:user/test"}
         variants = ["org.ppsspp.ppssppgold", "xyz.aethersx2.tturnip", "com.retroarch.aarch64"]
         calls = []
 
@@ -31,6 +40,10 @@ class Inventory(unittest.TestCase):
                 args = cmd[3:]
                 if args[:2] == ["shell", "getprop"]:
                     data = props[args[2]]
+                elif args == ["shell", "dumpsys", "display"]:
+                    data = DISPLAY
+                elif args == ["shell", "settings", "get", "global", "low_power"]:
+                    data = "0"
                 elif args == ["shell", "cat", "/proc/meminfo"]:
                     data = "MemTotal: 7340032 kB"
                 elif args == ["shell", "ls", "-1", "/storage"]:
@@ -49,19 +62,60 @@ class Inventory(unittest.TestCase):
             info = rp.inspect(usb.Device("dummy"))
         self.assertTrue(info["rp6"])
         self.assertEqual(info["ram_totale_mio"], 7168)
+        self.assertEqual(info["display_mode"], dict(width=1920, height=1080, hz=119.88))
+        self.assertIs(info["low_power"], False)
         self.assertEqual(info["sd_roots"], ["/storage/BABA-1234"])
         self.assertEqual(info["firmware"], "RP6.1 / 123")
+        self.assertEqual(info["incremental"], "123")
+        self.assertEqual(info["device"], "demo")
+        self.assertEqual(info["fingerprint"], props["ro.build.fingerprint"])
+        self.assertCountEqual([c[-1] for c in calls if "getprop" in c], list(props))
         self.assertEqual(info["correctif_android"], "2026-03-05")
         self.assertEqual([x["paquet"] for x in info["emulators"]], sorted(variants))
         self.assertTrue(all(x["version_code"] == 104 for x in info["emulators"]))
         self.assertNotIn(serial, json.dumps(info))
         with tempfile.TemporaryDirectory() as folder:
             for lang, word in (("en", "Security patch"), ("fr", "Correctif de sécurité")):
-                data = rp.save(info, folder, lang).read_text("utf8")
+                path = rp.save(info, folder, lang)
+                data = path.read_text("utf8")
+                saved = path.with_suffix(".json").read_text("utf8")
+                self.assertEqual(json.loads(saved), rp.snapshot(info))
+                for private in (serial, "device_key", "BABA-1234", "/storage", "private"):
+                    self.assertNotIn(private, saved)
                 self.assertIn(word, data)
                 self.assertIn("PPSSPP Gold", data)
+                self.assertIn("1920 × 1080 · 119.88 Hz", data)
+                self.assertIn("désactivé" if lang == "fr" else "off", data)
+                self.assertIn("FPS", data)
+                self.assertNotIn("PRIVATE", data + saved)
                 self.assertNotIn(serial, data)
                 self.assertNotIn("private", data)
+
+    def test_only_active_internal_mode(self):
+        external = DISPLAY.replace("type INTERNAL", "type EXTERNAL")
+        for raw in ("", "Permission denied", external, DISPLAY + "\n" + external,
+                    DISPLAY.replace("size=1", "size=2"), DISPLAY.replace("modeId 2", "modeId 3"),
+                    DISPLAY.replace("state ON", "state OFF"), DISPLAY.replace("committedState ON", "committedState OFF"),
+                    DISPLAY.replace("id=1", "id=2"), DISPLAY.replace("fps=119.88", "fps=nan"),
+                    DISPLAY.replace("fps=119.88", "fps=1201"), DISPLAY[:-1], DISPLAY + "\n" + "X" * 1024**2,
+                    DISPLAY.replace("modeId 2", "modeId 2, modeId 1")):
+            with self.subTest(sample=raw[:90]):
+                self.assertIsNone(rp.display_mode(raw))
+        newer = DISPLAY.replace("fps=119.88", "fps=119.88, vsync=120.0, synthetic=false")
+        self.assertEqual(rp.display_mode(newer)["hz"], 119.88)
+        self.assertEqual(rp.display_mode(DISPLAY.replace("modeId 2", "modeId 1"))["hz"], 60.0)
+
+    def test_power_flag_unknowns(self):
+        for flag, expected in (("", None), ("null", None), ("true", None), ("1\n0", None), ("1", True)):
+            dev = usb.Device("dummy")
+            def read(*args, **kwargs):
+                if args == ("get-state",):
+                    return "device"
+                return flag if args[-1] == "low_power" else ""
+            with patch.object(dev, "call", read):
+                info = rp.inspect(dev)
+            self.assertIs(info["low_power"], expected)
+            self.assertIsNone(info["display_mode"])
 
     def test_no_guessing_from_brand_or_substring(self):
         dev = usb.Device("dummy")

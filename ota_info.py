@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 import struct
 import zipfile
 import zlib
+
+from device_rp6 import patch_date
 
 METADATA = "META-INF/com/android/metadata"
 LIMIT = 65536
@@ -17,7 +20,29 @@ LABELS = {
     "post-security-patch-level": ("Target security patch", "Correctif de sécurité cible"),
     "post-sdk-level": ("Target API", "API cible"),
     "ota-type": ("Update type", "Type de mise à jour"),
+    "ota-wipe": ("User data wipe", "Effacement des données"),
+    "ota-downgrade": ("Firmware downgrade", "Retour à une version antérieure"),
+    "spl-downgrade": ("Security patch downgrade", "Retour à un correctif antérieur"),
 }
+WARNINGS = ("ota-wipe", "ota-downgrade", "spl-downgrade")
+
+
+def _supported(key, value):
+    if not 1 <= len(value) <= 1024:
+        return False
+    if key in WARNINGS:
+        return value in {"yes", "no"}
+    if key == "ota-type":
+        return value in {"AB", "BLOCK"}
+    if key == "post-security-patch-level":
+        return bool(patch_date(value))
+    if key == "post-sdk-level":
+        return bool(re.fullmatch(r"[1-9][0-9]{0,2}", value))
+    # AOSP permits multiple device names and fingerprints, but one revision.
+    parts = value.split("|") if key in {"pre-device", "pre-build", "post-build"} else [value]
+    pattern = r"[A-Za-z0-9_+.-]+" if key == "pre-device" else r"[A-Za-z0-9_+./:,-]+"
+    return all(re.fullmatch(pattern, item) and item.lower() not in {"null", "none", "unknown"}
+               for item in parts)
 
 
 def _bounded_zip(f):
@@ -42,11 +67,15 @@ def _bounded_zip(f):
     f.seek(0)
     with zipfile.ZipFile(f) as z:
         info, = (i for i in z.infolist() if i.filename == METADATA)
-        if (info.file_size > LIMIT or info.compress_size > 2 * LIMIT or info.flag_bits & 1
+        if (info.orig_filename != METADATA or info.file_size > LIMIT
+                or info.compress_size > 2 * LIMIT or info.flag_bits & 1
                 or info.compress_type not in {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}):
             raise ValueError
         with z.open(info) as meta:
-            return meta.read(LIMIT+1)
+            data = meta.read(LIMIT+1)
+            if len(data) != info.file_size:
+                raise ValueError
+            return data
 
 
 def inspect(path, lang="en"):
@@ -59,25 +88,38 @@ def inspect(path, lang="en"):
         if len(raw) > LIMIT:
             raise ValueError
         fields = {}
-        for line in raw.decode("utf-8-sig").splitlines():
+        for line in raw.decode("utf-8-sig").replace("\r\n", "\n").split("\n"):
+            if not line.isprintable():
+                raise ValueError
             k, _, v = line.partition("=")
-            if k not in LABELS:
+            if k.strip() not in LABELS:
                 continue
-            if k in fields or not v.isprintable() or not 1 <= len(v) <= 1024:
+            if k not in LABELS or k in fields or not _supported(k, v):
                 raise ValueError
             fields[k] = v
         if not fields.get("pre-device") or not (fields.get("post-build") or fields.get("post-build-incremental")):
             raise ValueError
         return fields
-    except (OSError, EOFError, ValueError, RuntimeError, zipfile.BadZipFile, zlib.error, struct.error) as exc:
+    except (OSError, EOFError, ValueError, RuntimeError, OverflowError, zipfile.BadZipFile, zlib.error, struct.error):
         raise ValueError("Métadonnées OTA Android absentes ou format non pris en charge." if lang=="fr" else
-                         "No readable Android OTA metadata or unsupported format.") from exc
+                         "No readable Android OTA metadata or unsupported format.") from None
+
+
+def field(key, value, lang="en"):
+    fr = lang == "fr"
+    prefix = ""
+    if key in WARNINGS:
+        if value == "yes":
+            prefix = "Alerte · " if fr else "Warning · "
+        if fr:
+            value = "oui" if value == "yes" else "non"
+    return prefix + LABELS[key][int(fr)] + "  ·  " + value
 
 
 def describe(fields, lang="en"):
     fr = lang == "fr"
     lines = ["OTA Android · Lecture seule" if fr else "Android OTA · Read only"]
-    lines.extend(labels[int(fr)] + "  ·  " + fields[k] for k, labels in LABELS.items() if k in fields)
+    lines.extend(field(k, fields[k], lang) for k in LABELS if k in fields)
     if "pre-build" in fields or "pre-build-incremental" in fields:
         lines.append("Une version de départ est imposée." if fr else "A specific starting build is required.")
     lines.append("Métadonnées déclaratives. Authenticité, variante mémoire et compatibilité non vérifiées. "

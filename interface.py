@@ -22,6 +22,8 @@ import diagnostic_usb as usb
 import gallery
 import device_rp6
 import benchmark_ui
+import coach_ui
+import coach
 import sync_ui
 import ota_info
 import shelf_ui
@@ -625,6 +627,11 @@ def show(r, *, check_output=None):
         def do():
             sample=dev.observe(*args)
             say(device_rp6.summary(sample,lang))
+            linked = next((g for g in old if g["game_key"]==key and not g["kind"]), None)
+            if linked and coach._matches(sample,linked["system"]):
+                goal=next(k for k,v in coach.STRATEGY.items() if v==choices[0])
+                plan=coach.optimizer.optimize(sample, linked["system"], goal, lang)
+                say(coach.optimizer.format_result(plan))
             if key and old and not cancel.is_set(): return make(old,out,choices)
         def on_result(value):
             if value: setcards(value,True)
@@ -664,6 +671,7 @@ def show(r, *, check_output=None):
             packages.configure(values=known)
             if len(known)==1 and not pkg.get(): pkg.set(known[0])
             say(str(path))
+            say(str(path.with_suffix(".json")))
             popup("Console et émulateurs",device_rp6.report(info,lang))
         run("Détection",scan,done)
 
@@ -701,6 +709,14 @@ def show(r, *, check_output=None):
     def open_compare():
         if not busy: benchmark_ui.show(win,lang,dest())
 
+    def open_optimizer():
+        if busy: return
+        goal=next(key for key,label in coach.STRATEGY.items() if label==opts()[0])
+        def opened(path):
+            say(str(path))
+            openpath(path)
+        coach_ui.show(win,lang,dest(),r,run,opened,popup,cancel.is_set,goal)
+
     mode_caption=tk.StringVar()
     ttk.Label(home,textvariable=mode_caption,foreground="#975000").pack(anchor="w")
     hint(home,"Sans console, essaie la démo ou analyse tes jeux dans Audit PC. La galerie réunit les derniers inventaires PC et USB.")
@@ -716,7 +732,9 @@ def show(r, *, check_output=None):
     btn(row,"Lire une mise à jour",inspect_update)
     hint(home,"Détecte la console par USB, lance des essais dans Bibliothèque USB puis compare les diagnostics. Le lecteur OTA affiche seulement les métadonnées d’un fichier local.")
     row=line(home)
-    btn(row,"Synchroniser la microSD",open_sync,True)
+    btn(row,"Optimisation 8 Go",open_optimizer,True)
+    btn(row,"Profils émulateurs",lambda:coach_ui.profiles(win,lang,dest(),openpath) if not busy else None)
+    btn(row,"Synchroniser la microSD",open_sync)
     btn(row,"Autotest hors ligne",lambda:check_installation(False))
     hint(home,"Avec un lecteur de carte, simule la copie avant toute écriture. Pour essayer sans carte, utilise deux dossiers de test vides et ajoute un fichier fictif au premier.")
     def close():
@@ -758,6 +776,7 @@ def show(r, *, check_output=None):
                 lang_choice.set(name)
                 switch_lang(None)
                 setcards(make(atelier.example(),check_output/code,opts(),True),True,True)
+                coach.export(r,check_output/code,demo=True,lang=code)
                 for kids in (False,True):
                     gallery.export(check_output/code,cards,kids=kids,demo=True,lang=code,report=report_path)
                 win.update_idletasks()

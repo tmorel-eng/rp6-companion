@@ -116,6 +116,15 @@ class USBCliWorkflow(unittest.TestCase):
                 return "Warning: Activity not started, existing task brought to front\nStatus: ok"
             return "Status: ok\nLaunchState: COLD\nActivity: " + args[5] + "\nComplete"
         self.assertTrue(self.sent and not self.reject, "No sampling before a confirmed launch request")
+        if args == ("shell","dumpsys","display"):
+            from test_device_rp6 import DISPLAY
+            return DISPLAY
+        if args == ("shell","settings","get","global","low_power"): return "1"
+        if args == ("shell", "dumpsys", "thermalservice"):
+            return "IsStatusOverride: false\nThermal Status: 0\nHAL Ready: true"
+        if args == ("shell", "dumpsys", "battery"):
+            return ("Current Battery Service state:\n present: true\n USB powered: true\n"
+                    " temperature: 358\n status: 4\n level: 72\n scale: 100")
         if args == ("shell", "dumpsys", "window", "displays"):
             return "mCurrentFocus=Window{ab123 u0 " + pkg + "/.PpssppActivity}"
         if args == ("exec-out", "screencap"):
@@ -195,6 +204,14 @@ class USBCliWorkflow(unittest.TestCase):
         self.assertEqual(row["File"], GAME)
         self.assertEqual(float(row["Foreground PSS peak (MiB)"]), 2048)
         self.assertEqual(float(row["RAM min (MiB)"]), 512)
+        self.assertEqual(diag["thermique_max"], 0)
+        self.assertEqual(row["Android thermal peak (0-6)"], "0")
+        self.assertEqual(row["CPU thermal peak (0-6)"], "")
+        self.assertEqual(row["Battery peak (°C)"], "35.8")
+        self.assertEqual(row["External power observed"], "True")
+        self.assertEqual(row["Initial panel Hz"],"119.88")
+        self.assertEqual(row["Battery saver"],"True")
+        self.assertEqual(row["Charging observed"], "False")
         self.assertNotEqual(game["status"], "Manually verified")
         self.assertEqual(diag["images_analysees"], 0)
         self.assertNotIn(("exec-out", "screencap"), self.calls)

@@ -1,10 +1,14 @@
-# Sources and validation for RP6 Companion 3.2
+# Sources and validation for RP6 Companion 3.3
 
 The goal is a repeatable starting configuration for the [Retroid Pocket 6](https://www.goretroid.com/collections/frontpage/products/retroid-pocket-6-handheld) with 8 GB of RAM. Start with the emulator's defaults. Compare one change at a time in the same scene after initial compilation. Check that the setting exists in the installed build before trying it.
 
 - [Game-specific sources](SOURCES-TITRES.md) explain which editions and settings the built-in recommendations cover.
 - [Android launch contracts](SOURCES-LANCEURS.md) describe supported packages, folder permissions and per-emulator launch requests.
 - [USB measurements](SOURCES-USB.md) explain memory samples, exit attribution and inconclusive results.
+
+- [Firmware and display inventory](SOURCES-FIRMWARE.md) covers OTA prerequisites and pre/post retesting.
+- [Optimization decisions](SOURCES-OPTIMIZER.md) explains the signal thresholds and fallback rules.
+- [Emulator setup](SOURCES-SETUP.md) includes one-time defaults and reversible [PPSSPP](SOURCES-PPSSPP.md) and [Dolphin](SOURCES-DOLPHIN.md) copies.
 
 ## How to read a recommendation
 
