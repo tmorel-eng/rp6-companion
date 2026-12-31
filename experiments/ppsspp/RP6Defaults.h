@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
 // Experimental Android defaults for a separate, opt-in PPSSPP build.
 #pragma once
 
@@ -9,13 +8,14 @@
 namespace RP6 {
 inline int DefaultScale(const std::string &name, int x, int y, long pages, long pageSize, int fallback) {
     // All values are hints. Avoid matching the Pocket 5, Mini, 12 GB SKU,
-    // TVs, external displays, unknown manufacturers or an uninitialized screen.
+    // unknown manufacturers or an uninitialized screen.
     if (name != "Retroid:Retroid Pocket 6" && name != "Retroid:Pocket 6" &&
-        name != "Retroid:RP6" && name != "RetroidPocket:Retroid Pocket 6")
+        name != "Retroid:RP6" && name != "RetroidPocket:Retroid Pocket 6" &&
+        name != "RETROIDPOCKET:Retroid Pocket 6")
         return fallback;
     if (!((x == 1920 && y == 1080) || (x == 1080 && y == 1920)))
         return fallback;
-    if (pages <= 0 || pageSize <= 0 || fallback != 2)
+    if (pages <= 0 || (pageSize != 4096 && pageSize != 16384) || fallback != 2)
         return fallback;
     constexpr std::int64_t gib = 1024LL * 1024 * 1024;
     // Compare before multiplication. Linux reports usable physical pages,

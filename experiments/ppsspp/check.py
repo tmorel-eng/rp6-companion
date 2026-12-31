@@ -16,6 +16,11 @@ int main() {
     const auto model = "Retroid:Retroid Pocket 6";
     constexpr long pages = 7L * 1024 * 1024 / 4;
     assert(DefaultScale(model,1920,1080,pages,4096,2)==3);
+    const auto lineage = "RETROIDPOCKET:Retroid Pocket 6";
+    assert(DefaultScale(lineage,1920,1080,pages,4096,2)==3);
+    assert(DefaultScale(lineage,1920,1080,pages/4,16384,2)==3);
+    assert(DefaultScale(lineage,1920,1080,pages*3/2,4096,2)==2);
+    assert(DefaultScale(lineage,1920,1080,pages/2,8192,2)==2);
     assert(DefaultScale("Retroid:RP6",1080,1920,pages/4,16384,2)==3);
     assert(DefaultScale(model,1920,1080,pages,4096,1)==1);
     for (long p : {-1L, 0L, pages/2, pages*3/2, LONG_MAX})
@@ -29,7 +34,16 @@ int main() {
 }
 """
 STUB = r"""
+#include <unistd.h>
+long testPages = 7L * 1024 * 1024 / 4;
+long simulatedSysconf(int key) {
+    if (key == _SC_PHYS_PAGES) return testPages;
+    if (key == _SC_PAGESIZE) return 4096;
+    return -1;
+}
+#define sysconf simulatedSysconf
 #include "RP6Defaults.h"
+#undef sysconf
 #include <algorithm>
 #include <cassert>
 #define PPSSPP_PLATFORM(x) 1
@@ -42,7 +56,13 @@ std::string System_GetProperty(Key) { return name; }
 """
 PROBE = r"""
 int main() {
-    assert(DefaultInternalResolution()==RP6::AndroidScale(name,width,height,2));
+    assert(DefaultInternalResolution()==3);
+    name="RETROIDPOCKET:Retroid Pocket 6";
+    assert(DefaultInternalResolution()==3);
+    testPages = 11L * 1024 * 1024 / 4;
+    assert(DefaultInternalResolution()==2);
+    testPages = -1;
+    assert(DefaultInternalResolution()==2);
     device=DEVICE_TYPE_VR;
     assert(DefaultInternalResolution()==4);
     device=0; name="Other:RP6";
