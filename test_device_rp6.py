@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import device_rp6 as rp
 import diagnostic_usb as usb
+import firmware
 from test_diagnostic import GAME, HEAD, PKG, RENDER, Scenario
 
 DISPLAY = (
@@ -27,6 +28,8 @@ class Inventory(unittest.TestCase):
                  "ro.build.version.release": "14", "ro.build.display.id": "RP6.1",
                  "ro.build.version.incremental": "123", "ro.build.version.security_patch": "2026-03-05",
                  "ro.product.device": "demo", "ro.build.fingerprint": "demo/os/demo:14/XYZ/123:user/test"}
+        props.update({"ro.lineage.version": "24.0-20261226-NIGHTLY-RP6",
+                      "ro.vendor.build.security_patch": "2026-01-05"})
         variants = ["org.ppsspp.ppssppgold", "xyz.aethersx2.tturnip", "com.retroarch.aarch64"]
         calls = []
 
@@ -52,7 +55,9 @@ class Inventory(unittest.TestCase):
                     data = "\n".join("package:" + x for x in variants + ["com.private.eden.client"])
                 elif args[:3] == ["shell", "dumpsys", "package"]:
                     self.assertIn(args[3], variants)
-                    data = f"Package [{args[3]}]\n  versionName=1.3.2\n  versionCode=104\n  secret={serial}"
+                    abi = ("arm64-v8a", "armeabi-v7a", "null")[variants.index(args[3])]
+                    data = (f"Packages:\n  Package [{args[3]}] (ab349f):\n    primaryCpuAbi={abi}\n"
+                            f"    versionName=1.3.2\n    versionCode=104\n    secret={serial}")
                 else:
                     self.assertEqual(args, ["get-state"])
                     data = "device"
@@ -62,6 +67,8 @@ class Inventory(unittest.TestCase):
             info = rp.inspect(usb.Device("dummy"))
         self.assertTrue(info["rp6"])
         self.assertEqual(info["ram_totale_mio"], 7168)
+        self.assertEqual(info["lineage_version"], props["ro.lineage.version"])
+        self.assertEqual(info["vendor_patch"], "2026-01-05")
         self.assertEqual(info["display_mode"], dict(width=1920, height=1080, hz=119.88))
         self.assertIs(info["low_power"], False)
         self.assertEqual(info["sd_roots"], ["/storage/BABA-1234"])
@@ -73,6 +80,9 @@ class Inventory(unittest.TestCase):
         self.assertEqual(info["correctif_android"], "2026-03-05")
         self.assertEqual([x["paquet"] for x in info["emulators"]], sorted(variants))
         self.assertTrue(all(x["version_code"] == 104 for x in info["emulators"]))
+        self.assertCountEqual([c[-1] for c in calls if c[3:6] == ["shell", "dumpsys", "package"]], variants)
+        self.assertEqual({a["paquet"]: a["abi"] for a in info["emulators"]},
+                         {variants[0]: "arm64-v8a", variants[1]: "armeabi-v7a", variants[2]: None})
         self.assertNotIn(serial, json.dumps(info))
         with tempfile.TemporaryDirectory() as folder:
             for lang, word in (("en", "Security patch"), ("fr", "Correctif de sécurité")):
@@ -84,12 +94,53 @@ class Inventory(unittest.TestCase):
                     self.assertNotIn(private, saved)
                 self.assertIn(word, data)
                 self.assertIn("PPSSPP Gold", data)
+                self.assertIn("ABI principale inconnue" if lang == "fr" else "Primary ABI unknown", data)
+                self.assertIn("32 bits" if lang == "fr" else "32-bit", data)
+                self.assertIn("APK", data)
+                self.assertIn("armeabi-v7a", data)
+                self.assertEqual(firmware.load_snapshot(path.with_suffix(".json")), rp.snapshot(info))
                 self.assertIn("1920 × 1080 · 119.88 Hz", data)
                 self.assertIn("désactivé" if lang == "fr" else "off", data)
                 self.assertIn("FPS", data)
                 self.assertNotIn("PRIVATE", data + saved)
                 self.assertNotIn(serial, data)
                 self.assertNotIn("private", data)
+
+    def test_primary_abi_requires_one_active_exact_package_and_field(self):
+        block = f"  Package [{PKG}] (bcde):\n    versionName=1\n    primaryCpuAbi=arm64-v8a\n"
+        other = block.replace(PKG, PKG + ".alt").replace("arm64-v8a", "armeabi-v7a")
+        dump = "Packages:\n" + block
+        hidden = "Hidden system packages:\n" + block.replace("arm64-v8a", "armeabi")
+        for value in ("arm64-v8a", "armeabi-v7a", "armeabi"):
+            sample = "Known Packages:\n" + other + "Packages:\n" + other + block.replace("arm64-v8a", value)
+            self.assertEqual(rp._primary_abi((sample + other + hidden).replace("\n", "\r\n"), PKG), value)
+        for raw in ("", "Permission Denial", block, hidden, "Packages:\n" + other + hidden,
+                    dump + block, dump + dump, dump + "    primaryCpuAbi=arm64-v8a",
+                    dump + "    primaryCpuAbi=armeabi", dump.replace("primaryCpuAbi", "secondaryCpuAbi"),
+                    dump.replace("arm64-v8a", "null"), dump.replace("arm64-v8a", "ARM64-V8A"),
+                    dump.replace("arm64-v8a", "arm64-v8a other"),
+                    dump.replace("    primaryCpuAbi", "    User 0:\n      primaryCpuAbi"),
+                    dump.replace("arm64-v8a", "x86_64")):
+            with self.subTest(raw=raw):
+                self.assertIsNone(rp._primary_abi(raw, PKG))
+
+    def test_legacy_inventory_keeps_abi_absent_and_rejects_bad_values(self):
+        app = dict(paquet=PKG, version="1", version_code=2)
+        info = rp.snapshot(dict(emulators=[app]))
+        self.assertNotIn("abi", info["emulators"][0])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "device-old.json"
+            path.write_text(json.dumps(info), encoding="utf-8")
+            self.assertEqual(firmware.load_snapshot(path), info)
+            for value in (None, "arm64-v8a", "armeabi-v7a", "armeabi"):
+                info["emulators"][0]["abi"] = value
+                self.assertEqual(rp.snapshot(info), info)
+            for value in (False, 13, [], {}, "unknown", "x86", "armeabi-v7a\nPRIVATE"):
+                info["emulators"][0]["abi"] = value
+                self.assertIsNone(rp.snapshot(info)["emulators"][0]["abi"])
+                path.write_text(json.dumps(info), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    firmware.load_snapshot(path)
 
     def test_only_active_internal_mode(self):
         external = DISPLAY.replace("type INTERNAL", "type EXTERNAL")

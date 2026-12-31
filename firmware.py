@@ -31,6 +31,10 @@ def load_snapshot(path, lang="en"):
         # Early v1 inventories predate these optional readings.
         info.setdefault("display_mode", None)
         info.setdefault("low_power", None)
+        for field in ("ram_totale_mio", "lineage_version", "vendor_patch"):
+            info.setdefault(field, None)
+        if isinstance(info.get("ram_totale_mio"), bool):
+            raise ValueError
         apps = info["emulators"]
         if len({a["paquet"] for a in apps}) != len(apps) or device_rp6.snapshot(info) != info:
             raise ValueError
@@ -140,6 +144,9 @@ def compare_snapshots(before_path, after_path, lang="en"):
     for key, en, french in (
         ("modele_android", "Model", "Modèle"), ("marque_android", "Brand", "Marque"),
         ("device", "Device codename", "Nom de code"), ("version_android", "Android", "Android"),
+        ("lineage_version", "LineageOS property", "Propriété LineageOS"),
+        ("vendor_patch", "Vendor security patch", "Correctif fournisseur"),
+        ("ram_totale_mio", "Usable RAM (MiB)", "RAM utilisable (Mio)"),
         ("firmware", "Firmware build", "Version du micrologiciel"),
         ("fingerprint", "Build fingerprint", "Empreinte de compilation"),
         ("correctif_android", "Security patch", "Correctif de sécurité"),

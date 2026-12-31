@@ -2,31 +2,39 @@
 
 Prepare a game library for the **Retroid Pocket 6 with 8 GB of RAM**. Review settings for each game, compare an original with a smaller copy, and investigate launch problems over USB. Your library and test history stay on your computer.
 
-**[Download the bilingual 3.3 sources](https://github.com/tmorel-eng/rp6-companion/archive/refs/heads/develop/3.3.zip)** · [English guide](https://github.com/tmorel-eng/rp6-companion/blob/develop/3.3/GUIDE.md) · [Guide en français](https://github.com/tmorel-eng/rp6-companion/blob/develop/3.3/LISEZ-MOI.md) · [Development and testing](https://github.com/tmorel-eng/rp6-companion/pulls)
+**[Download the bilingual 3.4 sources](https://github.com/tmorel-eng/rp6-companion/archive/refs/heads/develop/3.4.zip)** · [English guide](https://github.com/tmorel-eng/rp6-companion/blob/develop/3.4/GUIDE.md) · [Guide en français](https://github.com/tmorel-eng/rp6-companion/blob/develop/3.4/LISEZ-MOI.md) · [Development and testing](https://github.com/tmorel-eng/rp6-companion/pulls)
 
 ## Which version should I use?
 
 | Version | Language | What you get |
 |---|---|---|
-| [3.3 preview](https://github.com/tmorel-eng/rp6-companion/tree/develop/3.3) | English and French | Global emulator presets, per-game test plans, firmware comparisons, offline gallery and microSD transfers. On-device validation is still required. |
+| [3.4 preview](https://github.com/tmorel-eng/rp6-companion/tree/develop/3.4) | English and French | Global emulator presets, per-game test plans, firmware comparisons, offline gallery and microSD transfers. On-device validation is still required. |
 | [3.0 on main](https://github.com/tmorel-eng/rp6-companion/tree/main) | French | The original release with local scans, conversion checks and individual game reports. See the [3.0 guide](https://github.com/tmorel-eng/rp6-companion/blob/41ba67d6d7ddcc5e50741502d8542cf46d531803/LISEZ-MOI.md). |
+
+## Android 13 and 17
+
+Use **Home → Android 13 and 17 → Simulation** to try the notebook without a handheld. It shows six fictional PPSSPP observations. The blank worksheet works offline and tracks ten hardware and gameplay checks, including TV output and four controllers. The desktop app can also compare two folders of exported saves and check paired USB measurements.
+
+Keep the family handheld on its existing system while the 8 GB recovery path remains unverified. Installing LineageOS erases internal data. No installation, system image, live experiment or speedup is included.
+
+[LineageOS source review](SOURCES-LINEAGE.md) · [Return to stock and protect saves](SOURCES-RESTORE.md) · [Test protocol](GUIDE.md#android-13-and-17)
 
 ## Run the Windows preview
 
-Sign in to GitHub and open a successful [Windows build](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml). Download **RP6-Companion-3.3-dev-Windows-x64.zip** under **Artifacts**. Extract the whole ZIP and start **RP6-Companion.exe**. Keep the **_internal** folder next to it. Choose **Tools → Test application** to check your installation with sample data. The build is unsigned and works without a separate Python installation.
+Sign in to GitHub and open a successful [Windows build](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml). Download **RP6-Companion-3.4-dev-Windows-x64.zip** under **Artifacts**. Extract the whole ZIP and start **RP6-Companion.exe**. Keep the **_internal** folder next to it. Choose **Tools → Test application** to check your installation with sample data. The build is unsigned and works without a separate Python installation.
 
 ## Build the Windows app locally
 
-On Windows x64, extract the 3.3 preview ZIP to a short local path such as `C:\RP6`. Double-click **Construire_Windows.bat** and approve the downloads with **Y** or **O**. It uses a temporary private Python runtime and checks the downloaded build tools. After the extracted app passes its self-test, the builder opens the folder containing **RP6-Companion.exe**. Keep the whole folder together. The separate ZIP works on another Windows x64 PC without Python or a build service. [Build details and troubleshooting](WINDOWS.md)
+On Windows x64, extract the 3.4 preview ZIP to a short local path such as `C:\RP6`. Double-click **Construire_Windows.bat** and approve the downloads with **Y** or **O**. It uses a temporary private Python runtime and checks the downloaded build tools. After the extracted app passes its self-test, the builder opens the folder containing **RP6-Companion.exe**. Keep the whole folder together. The separate ZIP works on another Windows x64 PC without Python or a build service. [Build details and troubleshooting](WINDOWS.md)
 
-## Try 3.3 with sample games
+## Try 3.4 with sample games
 
-1. If building from source, download the **3.3 sources** above and extract the entire ZIP. For the Windows source launcher, double-click **Start_Windows.bat**. It asks before downloading a private, checksum-verified Python runtime on first use. If you already have Python 3.10+ and Tk, run `python3 retroid_audit.py` or open **Lancer_Retroid.bat** on Windows.
+1. If building from source, download the **3.4 sources** above and extract the entire ZIP. For the Windows source launcher, double-click **Start_Windows.bat**. It asks before downloading a private, checksum-verified Python runtime on first use. If you already have Python 3.10+ and Tk, run `python3 retroid_audit.py` or open **Lancer_Retroid.bat** on Windows.
 2. Select **English** or **Français** at the top right. Pick an output folder separate from your games.
 3. Choose **Settings → Demo → Open report**. Search for **XCZ**, open Mario Kart 8 Deluxe and follow **View original**. The eight sample records work offline without game files or a console.
-4. To scan real games, open **PC scan** and select a games folder. For the handheld, see the [USB setup](https://github.com/tmorel-eng/rp6-companion/blob/develop/3.3/GUIDE.md#guided-usb-tests).
+4. To scan real games, open **PC scan** and select a games folder. For the handheld, see the [USB setup](https://github.com/tmorel-eng/rp6-companion/blob/develop/3.4/GUIDE.md#guided-usb-tests).
 
-## Try the 3.3 tools without a handheld
+## Try the 3.4 tools without a handheld
 
 - **Home → Emulator presets → Simulation** previews one global graphics profile per emulator. Switch goals and inspect the PPSSPP and Dolphin proposals. The app can also prepare reversible copies from your own exported settings.
 - **Home → 8 GB optimizer → Open simulation** explores seven fictional USB scenarios and a game without measurements. Select a goal, compare advice, then expand the firmware example. No device or game file is needed.
@@ -37,18 +45,18 @@ On Windows x64, extract the 3.3 preview ZIP to a short local path such as `C:\RP
 
 ## How it works
 
-- **Settings for each edition.** The 3.3 catalog covers 214 IDs across 94 game and platform combinations. Sources distinguish emulator fixes, device-specific observations and suggested tests. The app leaves your emulator configuration under your control.
+- **Settings for each edition.** The 3.4 catalog covers 214 IDs across 94 game and platform combinations. Sources distinguish emulator fixes, device-specific observations and suggested tests. The app leaves your emulator configuration under your control.
 - **Library on your computer.** Search the latest PC and USB inventories together. Each file keeps its own history. Filter by platform, emulator, status or source.
 - **Conversion checks.** Keep the original and your saves. Convert a copy, compare restored data, then test both versions in the same scene.
 - **USB diagnostics.** Preview supported launches and inspect Android exits, memory use and optional screen samples. Only a player can confirm gameplay, controls, sound, saving and reloading.
 
-[Evidence and limits](https://github.com/tmorel-eng/rp6-companion/blob/develop/3.3/SOURCES.md) · [Contributing](https://github.com/tmorel-eng/rp6-companion/blob/develop/3.3/CONTRIBUTING.md) · [Windows build checks](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml)
+[Evidence and limits](https://github.com/tmorel-eng/rp6-companion/blob/develop/3.4/SOURCES.md) · [Contributing](https://github.com/tmorel-eng/rp6-companion/blob/develop/3.4/CONTRIBUTING.md) · [Windows build checks](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml)
 
 ## Firmware and emulator development
 
 The app can compare two device inventories, check local OTA metadata and measure changes across matched runs before and after an update. It never flashes a device. See [firmware limitations](SOURCES-FIRMWARE.md) and [the optimization rules](SOURCES-OPTIMIZER.md).
 
-A separate [PPSSPP source experiment](https://github.com/tmorel-eng/rp6-companion/tree/develop/3.3/experiments/ppsspp) tests a model-specific Android default at build time. The Windows application ships no emulator binary.
+A separate [PPSSPP source experiment](https://github.com/tmorel-eng/rp6-companion/tree/develop/3.4/experiments/ppsspp) tests a model-specific Android default at build time. The Windows application ships no emulator binary.
 
 ## Privacy and project status
 

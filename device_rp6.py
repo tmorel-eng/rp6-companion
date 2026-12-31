@@ -81,6 +81,8 @@ def identity(dev, stop=lambda: False, *, inventory=False):
     if inventory:
         info.update(display_id=build, incremental=revision,
                     device=prop("ro.product.device", _DEVICE),
+                    lineage_version=prop("ro.lineage.version", _DEVICE),
+                    vendor_patch=patch_date(prop("ro.vendor.build.security_patch")),
                     fingerprint=prop("ro.build.fingerprint", _FINGERPRINT))
     return info
 
@@ -155,6 +157,46 @@ def display_note(lang):
             "Hz describes the display mode at capture time. In-game FPS may differ.")
 
 
+def _abi(value):
+    return value if value in ("arm64-v8a", "armeabi-v7a", "armeabi") else None
+
+
+def _primary_abi(raw, package):
+    """Read only the exact, active Package block of the AOSP Packages section."""
+    lines = raw.splitlines()
+    sections = [i for i, line in enumerate(lines) if line.rstrip() == "Packages:"]
+    if len(sections) != 1:
+        return None
+    matches, values = 0, []
+    active = False
+    package_depth = field_depth = None
+    for line in lines[sections[0] + 1:]:
+        if not line.strip():
+            continue
+        if not line.startswith((" ", "\t")):
+            break  # Renamed packages, hidden system packages, dexopt, etc.
+        text = line.strip()
+        depth = len(line) - len(line.lstrip())
+        if package_depth is None:
+            package_depth = depth
+        if depth == package_depth:
+            header = re.fullmatch(r"Package \[([^\]]+)\](?: \([0-9a-fA-F]+\))?:?", text)
+            active = bool(header and header[1] == package)
+            if active:
+                matches += 1
+                field_depth = None
+        elif depth < package_depth or text.startswith("Package ["):
+            return None
+        elif active:
+            if field_depth is None:
+                field_depth = depth
+            if re.match(r"primaryCpuAbi\b", text):
+                if depth != field_depth or not text.startswith("primaryCpuAbi="):
+                    return None
+                values.append(text.partition("=")[2])
+    return _abi(values[0]) if matches == len(values) == 1 else None
+
+
 def inspect(dev, stop=lambda: False):
     """Read one device without launching an app or scanning for games."""
     from diagnostic_usb import _app_version, memory
@@ -178,7 +220,8 @@ def inspect(dev, stop=lambda: False):
         check_stop(stop)
         raw = dev.call("shell", "dumpsys", "package", pkg, optional=True)
         version, code = _app_version(raw, pkg)
-        emulators.append(dict(paquet=pkg, name=_NAMES[pkg], version=_value(version), version_code=code))
+        emulators.append(dict(paquet=pkg, name=_NAMES[pkg], version=_value(version), version_code=code,
+                              abi=_primary_abi(raw, pkg)))
     check_stop(stop)
     if dev.call("get-state") != "device":
         raise RuntimeError("Connexion USB interrompue.")
@@ -203,6 +246,8 @@ def report(info, lang="en"):
         field("Model", "Modèle", "modele_android"),
         field("Device codename", "Nom de code", "device"),
         field("Android", "Android", "version_android"),
+        field("LineageOS property", "Propriété LineageOS", "lineage_version"),
+        field("Vendor security patch", "Correctif fournisseur", "vendor_patch"),
         field("Firmware build", "Version du micrologiciel", "firmware"),
         field("Build fingerprint", "Empreinte de compilation", "fingerprint"),
         field("Security patch", "Correctif de sécurité", "correctif_android"),
@@ -214,13 +259,21 @@ def report(info, lang="en"):
         "",
         "Émulateurs reconnus" if fr else "Recognized emulators",
     ]
+    abi_label = "ABI principale" if fr else "Primary ABI"
     for app in info["emulators"]:
         code = app["version_code"]
         version = app["version"] or missing
+        abi = _abi(app.get("abi")) or ("inconnue" if fr else "unknown")
         lines.append(f'{app["name"]}  ·  {app["paquet"]}  ·  {version}  '
-                     f'(code {code if code is not None else missing})')
+                     f'(code {code if code is not None else missing})  ·  {abi_label} {abi}')
     if not info["emulators"]:
         lines.append("Aucun paquet reconnu visible." if fr else "No recognized packages visible.")
+    else:
+        lines.append("Android indique l’ABI principale de l’application installée. Le contenu de l’APK reste inconnu."
+                     if fr else "Android reports the installed app’s primary ABI. APK contents remain unknown.")
+        if any(app.get("abi") in ("armeabi", "armeabi-v7a") for app in info["emulators"]):
+            lines.append("ABI 32 bits détectée. Avant de passer à un système 64 bits uniquement, vérifier la disponibilité d’une version arm64-v8a."
+                         if fr else "32-bit ABI detected. Before moving to a 64-bit-only system, check for an arm64-v8a build.")
     lines.append("Plusieurs variantes peuvent partager un paquet. Vérifier la version dans l’application."
                  if fr else "Several forks may share a package. Check the version in the app.")
     if info["rp6"]:
@@ -243,7 +296,13 @@ def snapshot(info):
         code = app.get("version_code")
         apps.append(dict(paquet=pkg, name=_NAMES[pkg], version=_value(app.get("version")),
                          version_code=code if type(code) is int and 0 <= code < 10**19 else None))
-    return dict(schema="rp6-device-v1", modele_android=model, marque_android=brand,
+        if "abi" in app:
+            apps[-1]["abi"] = _abi(app["abi"])
+    ram = info.get("ram_totale_mio")
+    return dict(schema="rp6-device-v1",
+                ram_totale_mio=ram if type(ram) in (float, int) and 0 < ram <= 1048576 else None,
+                lineage_version=_value(info.get("lineage_version"), _DEVICE),
+                vendor_patch=patch_date(info.get("vendor_patch")), modele_android=model, marque_android=brand,
                 rp6=_recognized(model, brand), version_android=_value(info.get("version_android")),
                 display_id=build, incremental=revision, firmware=_build(build, revision),
                 correctif_android=patch_date(info.get("correctif_android")),
