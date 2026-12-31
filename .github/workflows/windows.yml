@@ -97,3 +97,16 @@ jobs:
           cmd /d /c Start_Windows.bat --build
           if ($LASTEXITCODE -ne 0) { throw 'Local EXE build failed' }
           if (-not (Test-Path -LiteralPath 'RP6-Companion/RP6-Companion.exe')) { throw 'EXE missing' }
+      - name: Run the published folder after the temporary runtime has been removed
+        run: |
+          $exe = (Resolve-Path -LiteralPath 'RP6-Companion/RP6-Companion.exe').Path
+          $out = Join-Path $env:RUNNER_TEMP 'Local EXE check'
+          $proc = Start-Process -FilePath $exe -WorkingDirectory $env:RUNNER_TEMP -ArgumentList ('--autotest "' + $out + '"') -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw 'Published EXE self-test failed' }
+          if (-not (Test-Path -LiteralPath (Join-Path $out 'succes.txt'))) { throw 'Missing success marker' }
+          foreach ($lang in 'fr','en') {
+            foreach ($ext in 'html','json','csv') {
+              $files = @(Get-ChildItem -LiteralPath (Join-Path $out $lang) -Filter "exemple-*.$ext")
+              if ($files.Count -ne 1 -or $files[0].Length -eq 0) { throw "Missing $lang $ext report" }
+            }
+          }

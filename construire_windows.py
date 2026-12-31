@@ -96,17 +96,31 @@ def _package(base, root, unpack, run=subprocess.run):
         cwd=unpacked, env=env, check=True, timeout=120)
     import windows_offline
     windows_offline.verify_reports(result)
-    # Both renames stay on the output volume. Windows rename never replaces a file.
+    # Keep the verified ZIP available even if creating the optional folder fails.
     _check_destination(base, unpack)
     target = base / ZIP
     bundle.rename(target)
-    if unpack:
-        (unpacked / APP).rename(base / APP)
     with target.open("rb") as stream:
         digest = hashlib.sha256()
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
-        print("SHA-256", digest.hexdigest(), target.name)
+        print("SHA-256", digest.hexdigest(), target.name, flush=True)
+        if unpack:
+            # Windows may lock the smoke-test directory after the EXE exits.
+            # Extract the checked bytes afresh and install the launcher last.
+            try:
+                (base / APP).mkdir(exist_ok=False)
+                with zipfile.ZipFile(stream) as archive:
+                    launcher = f"{APP}/{APP}.exe"
+                    for item in archive.infolist():
+                        if item.filename != launcher:
+                            archive.extract(item, base)
+                    archive.extract(launcher, base)
+            except (OSError, zipfile.BadZipFile) as exc:
+                raise RuntimeError(
+                    f"Verified ZIP saved. Extract it to a new folder.\n"
+                    f"Archive vérifiée. Extraire le ZIP dans un nouveau dossier.\n{target}"
+                ) from exc
 
 
 def build(unpack=False):

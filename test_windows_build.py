@@ -131,6 +131,39 @@ class WindowsBuild(unittest.TestCase):
         self.assertFalse((self.base / win.ZIP).exists())
         self.assertFalse((self.base / win.APP).exists())
 
+    def test_locked_smoke_folder_does_not_prevent_local_build(self):
+        rename = Path.rename
+        def lock_folders(path, target):
+            if path.is_dir():
+                raise PermissionError("WinError 5")
+            return rename(path, target)
+        with patch.object(Path, "rename", lock_folders):
+            win._package(self.base, self.work, True, self._fixture())
+        self.assertEqual((self.base / win.APP / (win.APP + ".exe")).read_bytes(), b"test double")
+        self.assertTrue((self.base / win.APP / "GUIDE.md").is_file())
+
+    def test_unpack_failure_preserves_zip_without_launching_an_incomplete_copy(self):
+        with patch.object(zipfile.ZipFile, "extract", side_effect=PermissionError("locked")):
+            with self.assertRaisesRegex(RuntimeError, "Verified ZIP saved"):
+                win._package(self.base, self.work, True, self._fixture())
+        self.assertFalse((self.base / win.APP / (win.APP + ".exe")).exists())
+        with zipfile.ZipFile(self.base / win.ZIP) as z:
+            self.assertIsNone(z.testzip())
+            self.assertEqual(z.read(f"{win.APP}/{win.APP}.exe"), b"test double")
+
+    def test_folder_created_during_publication_is_never_merged(self):
+        rename = Path.rename
+        def racing_publisher(path, target):
+            result = rename(path, target)
+            (self.base / win.APP).mkdir()
+            (self.base / win.APP / "GUIDE.md").write_bytes(b"keep")
+            return result
+        with patch.object(Path, "rename", racing_publisher):
+            with self.assertRaisesRegex(RuntimeError, "Verified ZIP saved"):
+                win._package(self.base, self.work, True, self._fixture())
+        self.assertEqual((self.base / win.APP / "GUIDE.md").read_bytes(), b"keep")
+        self.assertTrue((self.base / win.ZIP).is_file())
+
     def test_never_overwrite_another_build(self):
         with self.assertRaises(FileExistsError):
             win._package(self.base, self.work, True, self._fixture(race=True))

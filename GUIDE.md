@@ -4,6 +4,8 @@
 
 ## Start on your computer
 
+**Already have the Windows app?** Extract the whole ZIP. Open **RP6-Companion.exe** and leave **_internal** beside it. Select **Tools → Test application**. Skip the build and launcher instructions below. The preview is unsigned. Keep Windows protections enabled.
+
 | Setup | How to start |
 |---|---|
 | Windows x64, build the EXE locally | Double-click **Construire_Windows.bat** in the extracted source ZIP. Accept the downloads with **Y** or **O**. The builder tests the app and opens the **RP6-Companion** folder. Start **RP6-Companion.exe**. Keep its folder intact. [Local build guide](WINDOWS.md) |

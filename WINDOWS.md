@@ -9,7 +9,7 @@ Extract the entire project or offline ZIP to a short local path. Use a current 6
 3. The builder runs the test suite, packages the app with PyInstaller, extracts the ZIP and runs the packaged EXE on sample data. It requires the English and French HTML, JSON and CSV reports. The console prints the SHA-256 of the resulting archive. On success, Explorer opens the **RP6-Companion** folder.
 4. Launch **RP6-Companion.exe**. Keep its whole folder. To use it on a second Windows x64 PC offline, copy and extract **RP6-Companion-3.1-dev-Windows-x64.zip**. No separate Python or PyInstaller is needed there. Both ADB and external converters remain optional.
 
-For another build, move any existing output folder and ZIP first. If a download or hash check fails, keep verification enabled and check the connection, source and filenames. If only PyPI is unreachable, use the source launcher below. The local build is unsigned. Leave Windows protections enabled.
+If the console reports a verified ZIP but cannot create the local application folder, extract that ZIP to a fresh directory. Do not start a partial copy. For another build, move any existing output folder and ZIP first. If a download or hash check fails, keep verification enabled and check the connection, source and filenames. If only PyPI is unreachable, use the source launcher below. The local build is unsigned. Leave Windows protections enabled.
 
 ## Run without building an EXE
 
