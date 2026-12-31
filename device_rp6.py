@@ -1,6 +1,8 @@
 """Read-only Android inventory. Device.call pins the USB transport in memory."""
 from __future__ import annotations
 
+from datetime import date
+import json
 from pathlib import Path
 import re
 import time
@@ -30,28 +32,127 @@ _NAMES.update({
 })
 
 
-def identity(dev, stop=lambda: False):
-    """Whitelist build fields. Never request the full Android property table."""
-    def prop(key):
-        check_stop(stop)
-        value = dev.call("shell", "getprop", key, optional=True).strip()
-        if (value.lower() in {"unknown", "null", "none", "permission denied"}
-                or not re.fullmatch(r"[\w .()+/:,@-]{1,160}", value)):
-            return None
+def _recognized(model, brand):
+    normalized = re.sub(r"[ _-]", "", model or "").lower()
+    return normalized == "retroidpocket6" or (
+        normalized in {"rp6", "pocket6"} and (brand or "").lower() in {"retroid", "retroidpocket"})
+
+
+_DISPLAY = r"[\w .()+/:,-]{1,160}"
+_DEVICE = r"[A-Za-z0-9_+.-]{1,160}"
+_FINGERPRINT = r"[A-Za-z0-9._+/:,-]{1,512}"
+
+
+def _value(value, pattern=_DISPLAY):
+    if (isinstance(value, str) and value == value.strip()
+            and value.casefold() not in {"unknown", "null", "none", "permission denied"}
+            and re.fullmatch(pattern, value)):
         return value
+    return None
+
+
+def patch_date(value):
+    if _value(value, r"[0-9]{4}-[0-9]{2}-[0-9]{2}"):
+        try:
+            return date.fromisoformat(value).isoformat()
+        except ValueError:
+            pass
+    return None
+
+
+def _build(display, incremental):
+    return " / ".join(dict.fromkeys(x for x in (display, incremental) if x)) or None
+
+
+def identity(dev, stop=lambda: False, *, inventory=False):
+    """The observer keeps its original six properties. Only inventory reads OTA fields."""
+    def prop(key, pattern=_DISPLAY):
+        check_stop(stop)
+        return _value(dev.call("shell", "getprop", key, optional=True).strip(), pattern)
 
     model = prop("ro.product.model")
     brand = prop("ro.product.brand")
-    normalized = re.sub(r"[ _-]", "", model or "").lower()
-    rp6 = normalized == "retroidpocket6" or (
-        normalized in {"rp6", "pocket6"} and (brand or "").lower() in {"retroid", "retroidpocket"})
     build = prop("ro.build.display.id")
     revision = prop("ro.build.version.incremental")
     patch = prop("ro.build.version.security_patch")
-    return dict(modele_android=model, marque_android=brand, rp6=rp6,
+    info = dict(modele_android=model, marque_android=brand, rp6=_recognized(model, brand),
                 version_android=prop("ro.build.version.release"),
-                firmware=" / ".join(dict.fromkeys(x for x in (build, revision) if x)) or None,
-                correctif_android=patch if re.fullmatch(r"\d{4}-\d{2}-\d{2}", patch or "") else None)
+                firmware=_build(build, revision), correctif_android=patch_date(patch))
+    if inventory:
+        info.update(display_id=build, incremental=revision,
+                    device=prop("ro.product.device", _DEVICE),
+                    fingerprint=prop("ro.build.fingerprint", _FINGERPRINT))
+    return info
+
+
+def _checked_mode(mode):
+    if not isinstance(mode, dict) or set(mode) != {"width", "height", "hz"}:
+        return None
+    if not all(type(mode[k]) is int and 1 <= mode[k] <= 16384 for k in ("width", "height")):
+        return None
+    hz = mode["hz"]
+    if type(hz) in (float, int) and 1 <= hz <= 1000:
+        return dict(width=mode["width"], height=mode["height"], hz=round(hz, 6))
+    return None
+
+
+_MODE = re.compile(
+    r"id=([1-9][0-9]{0,8}), width=([1-9][0-9]{0,4}), height=([1-9][0-9]{0,4}), "
+    r"fps=([0-9]{1,4}(?:\.[0-9]{1,6})?)(?:, vsync=[0-9.]+)?(?:, synthetic=false)?"
+    r"(?:, alternativeRefreshRates=\[[0-9., ]*\])?(?:, supportedHdrTypes=\[[0-9, ]*\])?"
+)
+
+
+def display_mode(text):
+    """Resolve the current physical mode, ignoring defaults, overrides and app frame rates."""
+    if not isinstance(text, str) or len(text) > 1024**2:
+        return None
+    sizes = re.findall(r"(?m)^[ \t]*Display Devices: size=([^\r\n]*)", text)
+    if sizes and sizes != ["1"]:
+        return None
+    rows = [line.strip() for line in text.splitlines() if line.lstrip().startswith("DisplayDeviceInfo{")]
+    if len(rows) != 1 or len(rows[0]) > 16384 or not rows[0].endswith("}"):
+        return None
+    row = rows[0]
+    if (re.findall(r", type ([^,}]+)", row) != ["INTERNAL"]
+            or re.findall(r", state ([^,}]+)", row) != ["ON"]
+            or re.findall(r", committedState ([^,}]+)", row) not in ([], ["ON"])
+            or row.count(", supportedModes ") != 1):
+        return None
+    active = re.findall(r", modeId ([^,}]+)", row)
+    if len(active) != 1:
+        return None
+    _, start, rest = row.partition(", supportedModes [{")
+    modes, end, trailing = rest.partition("}]")
+    if not start or not end or not trailing.startswith(", "):
+        return None
+    by_id = {}
+    for item in modes.split("}, {"):
+        match = _MODE.fullmatch(item)
+        if not match or match[1] in by_id:
+            return None
+        by_id[match[1]] = _checked_mode(dict(width=int(match[2]), height=int(match[3]), hz=float(match[4])))
+    return by_id.get(active[0])
+
+
+def observations(info, lang="en"):
+    """Localized point-in-time readings for both saved reports and comparisons."""
+    fr = lang == "fr"
+    missing = "indisponible" if fr else "unavailable"
+    mode, power = _checked_mode(info.get("display_mode")), info.get("low_power")
+    display = f'{mode["width"]} × {mode["height"]} · {mode["hz"]:.9g} Hz' if mode else missing
+    saver = ("activé" if fr else "on") if power else ("désactivé" if fr else "off")
+    return {
+        "display_mode": ("Écran interne" if fr else "Internal display", display),
+        "low_power": ("Économiseur de batterie Android" if fr else "Android battery saver",
+                      saver if type(power) is bool else missing),
+    }
+
+
+def display_note(lang):
+    return ("Les Hz décrivent le mode de l’écran au moment du relevé. Les FPS du jeu peuvent différer."
+            if lang == "fr" else
+            "Hz describes the display mode at capture time. In-game FPS may differ.")
 
 
 def inspect(dev, stop=lambda: False):
@@ -59,7 +160,12 @@ def inspect(dev, stop=lambda: False):
     from diagnostic_usb import _app_version, memory
     check_stop(stop)
     # The first shell call binds a fresh Device using -d get-serialno.
-    info = identity(dev, stop)
+    info = identity(dev, stop, inventory=True)
+    check_stop(stop)
+    info["display_mode"] = display_mode(dev.call("shell", "dumpsys", "display", optional=True))
+    check_stop(stop)
+    power = dev.call("shell", "settings", "get", "global", "low_power", optional=True)
+    info["low_power"] = {"1": True, "0": False}.get(power.strip())
     check_stop(stop)
     ram = memory(dev.call("shell", "cat", "/proc/meminfo", optional=True), "")
     check_stop(stop)
@@ -72,7 +178,7 @@ def inspect(dev, stop=lambda: False):
         check_stop(stop)
         raw = dev.call("shell", "dumpsys", "package", pkg, optional=True)
         version, code = _app_version(raw, pkg)
-        emulators.append(dict(paquet=pkg, name=_NAMES[pkg], version=version, version_code=code))
+        emulators.append(dict(paquet=pkg, name=_NAMES[pkg], version=_value(version), version_code=code))
     check_stop(stop)
     if dev.call("get-state") != "device":
         raise RuntimeError("Connexion USB interrompue.")
@@ -95,10 +201,14 @@ def report(info, lang="en"):
         title,
         field("Brand", "Marque", "marque_android"),
         field("Model", "Modèle", "modele_android"),
+        field("Device codename", "Nom de code", "device"),
         field("Android", "Android", "version_android"),
         field("Firmware build", "Version du micrologiciel", "firmware"),
+        field("Build fingerprint", "Empreinte de compilation", "fingerprint"),
         field("Security patch", "Correctif de sécurité", "correctif_android"),
         field("Usable RAM", "RAM utilisable", "ram_totale_mio", " Mio" if fr else " MiB"),
+        *(f"{label}  ·  {value}" for label, value in observations(info, lang).values()),
+        display_note(lang),
         ("Volumes externes (microSD ou USB)" if fr else "External volumes (microSD or USB)")
         + "  ·  " + (", ".join(info["sd_roots"]) or ("aucun visible" if fr else "none visible")),
         "",
@@ -119,17 +229,54 @@ def report(info, lang="en"):
     return "\n".join(lines)
 
 
+def snapshot(info):
+    """Export allowlisted build, display, battery saver and emulator fields."""
+    model = _value(info.get("modele_android"))
+    brand = _value(info.get("marque_android"))
+    build = _value(info.get("display_id"))
+    revision = _value(info.get("incremental"))
+    apps = []
+    for app in info["emulators"]:
+        pkg = app["paquet"]
+        if pkg not in _NAMES:
+            continue
+        code = app.get("version_code")
+        apps.append(dict(paquet=pkg, name=_NAMES[pkg], version=_value(app.get("version")),
+                         version_code=code if type(code) is int and 0 <= code < 10**19 else None))
+    return dict(schema="rp6-device-v1", modele_android=model, marque_android=brand,
+                rp6=_recognized(model, brand), version_android=_value(info.get("version_android")),
+                display_id=build, incremental=revision, firmware=_build(build, revision),
+                correctif_android=patch_date(info.get("correctif_android")),
+                device=_value(info.get("device"), _DEVICE),
+                fingerprint=_value(info.get("fingerprint"), _FINGERPRINT),
+                display_mode=_checked_mode(info.get("display_mode")),
+                low_power=info.get("low_power") if type(info.get("low_power")) is bool else None,
+                emulators=apps)
+
+
 def save(info, out, lang="en"):
     folder = Path(out)
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f'device-{time.strftime("%Y%m%d-%H%M%S")}-{uuid.uuid4().hex[:6]}.txt'
-    with path.open("x", encoding="utf-8") as file:
-        file.write(report(info, lang) + "\n")
+    files = [(path, report(info, lang)),
+             (path.with_suffix(".json"), json.dumps(snapshot(info), indent=2, ensure_ascii=False))]
+    created = []
+    try:
+        for target, content in files:
+            with target.open("x", encoding="utf-8") as file:
+                created.append(target)
+                file.write(content + "\n")
+    except OSError:
+        for target in created:
+            target.unlink(missing_ok=True)
+        raise
     return path
 
 
 def summary(result, lang="en"):
     """Human-readable observation metrics for either UI."""
+    import telemetry
+    context = "\n" + telemetry.summary(result, lang) if "thermique_max" in result else ""
     fr = lang == "fr"
     missing = "indisponible" if fr else "unavailable"
     pss = result.get("pss_premier_plan_max_mio")
@@ -142,6 +289,6 @@ def summary(result, lang="en"):
     memory = missing if pss is None else f'{pss} {"Mio" if fr else "MiB"}'
     if fr:
         return (f"PSS max. au premier plan · {memory}\nCodes de sortie Android · {exits}\n"
-                f"Cadence Android estimée · {cadence}\nLes FPS internes du jeu peuvent différer.")
+                f"Cadence Android estimée · {cadence}\nLes FPS internes du jeu peuvent différer.{context}")
     return (f"Peak foreground PSS · {memory}\nAndroid exit codes · {exits}\n"
-            f"Estimated Android frame rate · {cadence}\nIn-game FPS may differ.")
+            f"Estimated Android frame rate · {cadence}\nIn-game FPS may differ.{context}")

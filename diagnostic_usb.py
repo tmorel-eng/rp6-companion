@@ -18,6 +18,7 @@ import time
 import uuid
 
 import device_rp6
+import telemetry
 from identification import hashkey
 from lanceurs_usb import accepted
 from nintendo import check_stop, filehash
@@ -399,6 +400,8 @@ class Device:
         metadata=device_rp6.identity(self,stop)
         device_key=hashkey("bench",self._selector[1]) if self._selector[0]=="-s" else ""
         cadence=_Cadence()
+        next_telemetry=0
+        metadata.update(display_mode=None,low_power=None)
         def history():
             return self.call("shell","dumpsys","activity","exit-info",pkg,optional=True)
         def clock():
@@ -524,6 +527,17 @@ class Device:
                         was_hidden=True
                     if visible and (not (render or activity_goal) or in_game) and not stop():
                         cadence.poll(self,pkg,activity,target,pids)
+                        now=time.monotonic()
+                        if (not requested or changed) and next_telemetry<=now<limit and not stop():
+                            # Read display context once, at the first focused poll.
+                            if not next_telemetry:
+                                display=self.call("shell","dumpsys","display",optional=True,timeout=2)
+                                metadata["display_mode"]=device_rp6.display_mode(display)
+                                if not stop():
+                                    flag=self.call("shell","settings","get","global","low_power",optional=True,timeout=2)
+                                    metadata["low_power"]={"1":True,"0":False}.get(flag.strip())
+                            next_telemetry=now+telemetry.POLL_SECONDS
+                            row["telemetrie"]=telemetry.poll(self,stop)
                     else:
                         cadence.previous=None
                     scan=screen and visible and (not (render or activity_goal) or in_game) and not stop()
@@ -617,6 +631,7 @@ class Device:
                     run_id=uuid.uuid4().hex,device_key=device_key,analyse_images=bool(screen),
                     duree_demandee_s=seconds,demo=False,
                     **(_Cadence() if unchanged else cadence).metrics(),
+                    **telemetry.metrics(focused),
                     rendu_observe=entered if render or activity_goal else None,
                     retour_menu_possible=menu_after_render if render or activity_goal else None,
                     processus_rendu_observe=seen_renderer if render else None,

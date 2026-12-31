@@ -50,6 +50,18 @@ class Scenario(u.Device):
                     "ro.build.version.release":"14","ro.build.version.security_patch":"2026-01-05"}.get(args[2],"")
         if args[:3] in (("shell","dumpsys","SurfaceFlinger"),("shell","dumpsys","gfxinfo")):
             return ""
+        if args==("shell","dumpsys","display"):
+            from test_device_rp6 import DISPLAY
+            return DISPLAY
+        if args==("shell","settings","get","global","low_power"): return "0"
+        if args==("shell","dumpsys","thermalservice"):
+            return ("IsStatusOverride: false\nThermal Status: 1\nHAL Ready: true\n"
+                    "Current temperatures from HAL:\n"
+                    "Temperature{mValue=56.0, mType=0, mName=private_field, mStatus=2}\n"
+                    "Current cooling devices from HAL:")
+        if args==("shell","dumpsys","battery"):
+            return ("Current Battery Service state:\n present: true\n temperature: 347\n"
+                    " USB powered: true\n status: 2\n level: 76\n scale: 100\n technology: private_field")
         if args[:4]==("shell","dumpsys","activity","exit-info"):
             return next(self.history)
         if args==("shell","dumpsys","activity","activities"):
@@ -83,6 +95,44 @@ class USBTests(unittest.TestCase):
         self.assertEqual(result["game_key"],"ps3:NPEB02461")
         self.assertFalse(any("NPEB02461" in str(x) or "serial" in str(x) for x in fake.calls))
         return result
+
+    def test_optional_telemetry_only_in_foreground_emulation(self):
+        data=self.observe([MENU,GAME])
+        self.assertNotIn("telemetrie",data["mesures"][0])
+        self.assertEqual(data["mesures"][1]["telemetrie"]["thermique"],1)
+        self.assertEqual(data["thermique_max"],1)
+        self.assertEqual(data["display_mode"]["hz"],119.88)
+        self.assertIs(data["low_power"],False)
+        self.assertEqual(self.calls.count(("shell","dumpsys","display")),1)
+        self.assertEqual(data["thermique_cpu_max"],2)
+        self.assertIsNone(data["thermique_gpu_max"])
+        self.assertEqual(data["thermique_echantillons"],2)
+        self.assertEqual(data["batterie_max_c"],34.7)
+        self.assertEqual(data["batterie_fin_pct"],76)
+        self.assertTrue(data["alimentation_externe"])
+        for service in ("thermalservice","battery"):
+            self.assertEqual(self.calls.count(("shell","dumpsys",service)),2)
+        for steps,opts in (([MENU],{}),([GAME],dict(launch_action=lambda:True)),
+                           ([GAME],dict(launch_action=lambda:False))):
+            data=self.observe(steps,**opts)
+            self.assertIsNone(data["thermique_max"])
+            self.assertIsNone(data["batterie_max_c"])
+            self.assertFalse(any("thermalservice" in args or "battery" in args for args in self.calls))
+
+    def test_denied_telemetry_does_not_invalidate_observation(self):
+        fake=Scenario([GAME],HEAD,HEAD)
+        fallback=fake.call
+        def call(*args,**opt):
+            if "thermalservice" in args or "battery" in args:
+                return "Permission Denial: private_field"
+            return fallback(*args,**opt)
+        fake.call=call
+        data=self.observe([],fake=fake)
+        self.assertEqual(data["etat_observation"],"observe")
+        self.assertEqual(data["thermique_echantillons"],0)
+        self.assertIsNone(data["thermique_max"])
+        self.assertIsNone(data["batterie_max_c"])
+        self.assertIsNone(data["alimentation_externe"])
 
     def test_child_exit_before_visible(self):
         result=self.observe([MENU],new=HEAD+event())

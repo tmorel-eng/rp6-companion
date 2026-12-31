@@ -25,7 +25,8 @@ ROOT = "RP6-Companion/"
 # or credentials that might happen to be in the project directory.
 FILES = (
     "Start_Windows.bat", "README.md", "GUIDE.md", "LISEZ-MOI.md", "WINDOWS.md",
-    "CONTRIBUTING.md", "SOURCES.md", "SOURCES-LANCEURS.md", "SOURCES-TITRES.md",
+    "CONTRIBUTING.md", "SOURCES.md", "SOURCES-FIRMWARE.md", "SOURCES-OPTIMIZER.md",
+    "SOURCES-SETUP.md", "SOURCES-DOLPHIN.md", "SOURCES-PPSSPP.md", "SOURCES-LANCEURS.md", "SOURCES-TITRES.md",
     "SOURCES-USB.md", "tools/UTILITAIRES.txt",
     "atelier.py", "bases.py", "bibliotheque.py", "cli_language.py",
     "collection_rp6.py", "conseils.py", "diagnostic_usb.py", "dolphin_data.py",
@@ -34,6 +35,8 @@ FILES = (
     "titres_en.py", "translate_advice.py", "translate_conversion.py", "translate_data.py",
     "ui_en.py", "usb_series.py", "verifier_bases.py", "windows_offline.py",
     "windows_portable.py", "gallery.py", "companion_cli.py", "ota_info.py", "device_rp6.py",
+    "emu_setup.py", "presets.py", "psp_profile.py", "dolphin_profile.py",
+    "coach.py", "coach_ui.py", "coach_page.py", "telemetry.py", "firmware.py", "optimizer.py",
     "benchmark_ui.py", "benchmarks.py", "sync_sd.py", "sync_ui.py", "shelf_ui.py",
 )
 

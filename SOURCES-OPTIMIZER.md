@@ -1,0 +1,36 @@
+# Choosing the next RP6 test
+
+The offline planner uses one [USB observation](SOURCES-USB.md), a selected system and a goal. It never writes a setting, changes Android protections, launches a game, downloads a driver or estimates gameplay compatibility. Seven synthetic examples exercise the decision paths. **None represents a measured result on a Retroid Pocket 6.**
+
+Record the original option, exact game revision, emulator build, graphics driver, power mode and scene. Match duration, controller count, brightness and capture mode. Keep first-run compilation separate. Try only the first applicable action, then collect a new observation. Alternate A and B at least three times each before keeping a change. If a control is unavailable, locked by a game fix or already at the proposed limit, skip it. The fallback is a second pass through the same scene without changing settings. Confirm sound, picture, controls and save reload yourself.
+
+## How to read the evidence
+
+1. **Thermal status comes first.** [Android thermal mitigation](https://source.android.com/docs/core/power/thermal-mitigation) defines level 2 as moderate throttling and 3 as severe. At 2 or above on the system, CPU or GPU, pause and follow device warnings. Only consider later actions after conditions normalize. Sensor peaks can occur at different times. They cannot establish why a process ended or identify a bottleneck. Battery temperature is separate.
+2. **Android process exits.** With readable and consistent history, [ApplicationExitInfo](https://developer.android.com/reference/android/app/ApplicationExitInfo) distinguishes low-memory kills (3), Java exceptions (4), native crashes (5), unresponsive processes (6) and process memory limits (17 on supported releases). Other codes are reported without attributing them to RAM. An absent code cannot rule out a failure. Only an aPS3e renderer code 3 prompts the conditional LLVM trial. The player must independently confirm the compilation stage and current limit of four. Trying two is a reversible local experiment. Leave PPU threads alone.
+3. **Uncertain observations.** A lost renderer, menu return, dark or static sample may reflect loading or a pause. A rejected launch, interrupted session, unknown package pairing or unavailable exit history needs manual verification. Without a diagnostic, start with a baseline. The [experimental Switch 2 project](https://github.com/JaviiDeveloper/eden-nx2-android) suggests 16 GB and mentions 12 GB for some small games. The 8 GB target falls below both. Regular Switch settings do not apply.
+4. **Available memory.** [Linux MemAvailable](https://www.kernel.org/doc/html/latest/filesystems/proc.html) estimates system-wide headroom. [Android PSS](https://developer.android.com/tools/dumpsys) apportions resident memory across processes. At least two foreground readings at or below 10% of usable MemTotal, out of at least three, prompt a repeat with one background app closed normally. This is a local screening rule. Android has no universal 10% kill threshold. Kernel MemTotal cannot authenticate the advertised RAM variant.
+5. **Frame intervals.** Use at least 60 intervals spanning at least 20% of the requested duration, as in the comparison tool. The pacing check flags a 95th percentile at least twice the mean sampled interval. This local heuristic highlights variation and imposes no target frame rate. [Android UI statistics](https://developer.android.com/topic/performance/issues/render) can miss OpenGL and Vulkan frames. Confirm stutter in play before reducing rendering load. Menus, overlays and shader compilation can skew results.
+6. **Goal.** Balanced mode tests one lower resolution step above native if performance needs work. Quality mode tests one step above native after the player confirms stable play. For battery life, finish USB observation first. Compare long equal-duration runs unplugged at equal brightness and similar starting charge. [Android battery level, plugged state and charging status](https://developer.android.com/reference/android/os/BatteryManager) describe the whole device. Coarse percentages, charging, USB power or unknown source preclude credible runtime predictions.
+
+## Sources for each setting
+
+| Emulator family | Basis and guardrails |
+| --- | --- |
+| aPS3e | [Android game profiles](https://github.com/aenu1/aps3e/wiki/FAQ-for-aPS3e_EN) and [upstream RPCS3 settings](https://github.com/RPCS3/rpcs3/blob/master/rpcs3/Emu/system_config.h) distinguish compilation threads and resolution scale. Verify that the installed Android port exposes the option. |
+| DuckStation | [Project overview](https://github.com/stenzek/duckstation) documents upscaling and compatibility tradeoffs. Respect the game's automatic fixes. |
+| AetherSX2 / NetherSX2 | [NetherSX2 FAQ](https://github.com/Trixarian/NetherSX2-patch) recommends the safe profile. A package name alone cannot identify the fork. The one-step scale comparison is local guidance. |
+| PPSSPP | [Official settings guide](https://www.ppsspp.org/docs/settings/recommended/) covers the rendering resolution control. |
+| Dolphin | [Performance guide](https://dolphin-emu.org/docs/guides/performance-guide/) describes internal resolution, compilation and risks of EFB overrides. Check Wii motion and pointer behavior separately. |
+| Cemu | [Graphics packs](https://github.com/cemu-project/cemu_graphic_packs) vary by title. Check availability in the [Android port](https://github.com/SapphireRhodonite/Cemu) before testing a preset. |
+| Eden | [Android resolution scale fix](https://git.eden-emu.dev/eden-emu/eden/pulls/3361) illustrates build-dependent behavior. Hold docked or handheld mode constant. |
+| Azahar | [Android resolution factor](https://github.com/azahar-emu/azahar/blob/master/src/android/app/src/main/jni/default_ini.h) distinguishes automatic sizing and native 1×. |
+| melonDS | [Android setting labels](https://github.com/rafaelvcaetano/melonDS-android/blob/master/app/src/main/res/values/strings.xml) distinguish internal resolution and renderer. |
+| Flycast | [Project options](https://github.com/flyinghead/flycast/blob/master/core/cfg/option.cpp) define the 480-line render reference. |
+| [Vita3K](https://github.com/Vita3K/Vita3K) and [Mupen64Plus AE](https://github.com/mupen64plus-ae/mupen64plus-ae) | Repeat a scene with unchanged settings. The planner makes no specific graphics setting claim for these builds. |
+
+Run `python -m unittest -v test_optimizer` offline to exercise English and French plans, conflicting evidence, malformed fields, battery power, missing history and the seven demonstrations.
+
+## Display and power experiments
+
+When [Android battery saver](https://developer.android.com/reference/android/os/PowerManager) is reported active, a clean non-battery trial can prompt a repeat without it. It is separate from the vendor performance setting. For a panel reading near 120 Hz (115–125 Hz), the battery goal can suggest a separate manual 60 Hz trial if the device offers it and the game targets 30 or 60 FPS. [Android frame pacing](https://developer.android.com/games/sdk/frame-pacing) distinguishes display refresh from game rendering. A gain in battery life is a hypothesis. The USB comparator deliberately rejects different panel modes. Evaluate that change manually on battery.

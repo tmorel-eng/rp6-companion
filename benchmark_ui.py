@@ -11,13 +11,14 @@ import uuid
 import benchmarks as bench
 
 
-def show(parent, lang, folder=None):
+def show(parent, lang, folder=None, *, firmware=False):
     def tr(en, fr):
         return fr if lang == "fr" else en
 
     win = tk.Toplevel(parent)
     win.transient(parent)
-    title = tr("Compare settings", "Comparer les réglages")
+    title = (tr("Before / after update", "Avant / après mise à jour") if firmware else
+             tr("Compare settings", "Comparer les réglages"))
     win.title(title)
     width = min(900, parent.winfo_screenwidth() - 36)
     win.geometry(f"{width}x{min(620, parent.winfo_screenheight() - 80)}")
@@ -30,6 +31,11 @@ def show(parent, lang, folder=None):
               "or guided test. Add its JSON files together, then repeat for each other setting.",
               "Appliquer un réglage dans l’émulateur. Rejouer la même scène avec un diagnostic USB lié "
               "ou une série guidée. Ajouter les fichiers JSON de ce réglage puis répéter pour les autres.")
+    if firmware:
+        hint = tr("Keep the settings unchanged. Load at least three linked USB diagnostics per firmware "
+                  "build. Confirm the conditions before adding each batch.",
+                  "Garder les mêmes réglages. Charger au moins trois diagnostics USB liés par version du "
+                  "micrologiciel. Confirmer les conditions avant chaque ajout.")
     ttk.Label(body, text=hint, wraplength=width-45).grid(row=0, columnspan=2, sticky="w", pady=(0, 8))
 
     def entry(row, label):
@@ -50,6 +56,8 @@ def show(parent, lang, folder=None):
     table.grid(row=5, columnspan=2, sticky="nsew")
     columns = [(tr("Settings", "Réglages"), 150), (tr("Test", "Essai"), 145),
                ("Diagnostic", 200), (tr("PSS (MiB)", "PSS (Mio)"), 82), ("P95 (ms)", 72)]
+    if firmware:
+        columns[:2] = [(tr("Batch", "Groupe"), 85), (tr("Firmware", "Micrologiciel"), 210)]
     tree = ttk.Treeview(table, columns=[str(i) for i in range(len(columns))],
                         show="headings", height=4, selectmode="extended")
     for i, (name, size) in enumerate(columns):
@@ -64,15 +72,28 @@ def show(parent, lang, folder=None):
     output = ScrolledText(body, wrap="word", height=8, width=50, font=("Segoe UI", 10), padx=8, pady=6)
     output.grid(row=7, columnspan=2, sticky="nsew")
     runs = {}
+    before_ids = set()
     directory = str(folder or Path.home())
+
+    def batches():
+        return ([r for key, r in runs.items() if key in before_ids],
+                [r for key, r in runs.items() if key not in before_ids])
 
     def refresh():
         for widget in (scene, revision):
             widget.configure(state="readonly" if runs else "normal")
         confirm.set(False)
         ready = len({r.settings.casefold() for r in runs.values()}) >= 2
-        save_button.configure(state="normal" if ready else "disabled")
-        if ready:
+        if firmware:
+            setting.configure(state="readonly" if runs else "normal")
+            before, after = batches()
+            ready = min(len(before), len(after)) >= 3
+            if ready:
+                text = bench.compare_firmware(before, after, lang)
+            else:
+                text = tr(f"Before · {len(before)}   After · {len(after)}   Minimum three per build.",
+                          f"Avant · {len(before)}   Après · {len(after)}   Minimum trois par version.")
+        elif ready:
             text = bench.format_result(bench.compare(runs.values(), lang), lang)
         elif runs:
             text = tr("Now add the second setting. Use the same device, game, emulator build and duration.",
@@ -83,18 +104,20 @@ def show(parent, lang, folder=None):
                       "A menu or a successful launch alone cannot establish gameplay.",
                       "Commencer par le réglage de référence. Utiliser un diagnostic distinct par essai. "
                       "Un menu ou un lancement réussi ne suffit pas à valider le jeu.")
+        save_button.configure(state="normal" if ready else "disabled")
         output.configure(state="normal")
         output.delete("1.0", "end")
         output.insert("1.0", text)
         output.configure(state="disabled")
 
-    def add():
+    def add(before_update=False):
         nonlocal directory
         if not confirm.get() or not all(box.get().strip() for box in (scene, revision, setting)):
             messagebox.showwarning(title, tr("Complete all fields and confirm the test conditions.",
                                              "Remplir tous les champs et confirmer les conditions."), parent=win)
             return
-        files = filedialog.askopenfilenames(parent=win, initialdir=directory, title=setting.get(),
+        batch = tr("Before", "Avant") if before_update else tr("After", "Après")
+        files = filedialog.askopenfilenames(parent=win, initialdir=directory, title=batch if firmware else setting.get(),
                                             filetypes=[("Diagnostic USB", "diagnostic-*.json"), ("JSON", "*.json")])
         if not files:
             return
@@ -109,20 +132,31 @@ def show(parent, lang, folder=None):
             messagebox.showerror(title, f"{Path(path).name}\n{exc}", parent=win)
             return
         try:
-            bench.check_group([*runs.values(), *(run for run, _ in pending)], lang)
+            if firmware:
+                before, after = batches()
+                target = before if before_update else after
+                target.extend(run for run, _ in pending)
+                bench.check_firmware(before, after, lang)
+            else:
+                bench.check_group([*runs.values(), *(run for run, _ in pending)], lang)
         except ValueError as exc:
             messagebox.showerror(title, str(exc), parent=win)
             return
         for run, name in pending:
             runs[run.run_id] = run
+            if before_update:
+                before_ids.add(run.run_id)
+            pair = (batch, run.protocol.firmware) if firmware else (run.settings, run.label or "—")
             tree.insert("", "end", iid=run.run_id,
-                        values=(run.settings, run.label or "—", name, run.peak, run.p95 if run.p95 is not None else "—"))
-        setting.delete(0, "end")
-        setting.focus_set()
+                        values=(*pair, name, run.peak, run.p95 if run.p95 is not None else "—"))
+        if not firmware:
+            setting.delete(0, "end")
+            setting.focus_set()
         refresh()
 
     def remove():
         for key in tree.selection():
+            before_ids.discard(key)
             del runs[key]
             tree.delete(key)
         refresh()
@@ -131,11 +165,13 @@ def show(parent, lang, folder=None):
         dest = filedialog.askdirectory(parent=win, initialdir=directory, mustexist=True)
         if not dest:
             return
-        path = Path(dest) / f"benchmark-{uuid.uuid4().hex[:12]}.json"
+        prefix = "firmware-comparison" if firmware else "benchmark"
+        path = Path(dest) / f"{prefix}-{uuid.uuid4().hex[:12]}.json"
         try:
+            data = bench.firmware_result(*batches(), lang) if firmware else bench.compare(runs.values(), lang)
             with path.open("x", encoding="utf-8") as file:
-                json.dump(bench.compare(runs.values(), lang), file, ensure_ascii=False, indent=2)
-        except OSError as exc:
+                json.dump(data, file, ensure_ascii=False, indent=2)
+        except (OSError, ValueError) as exc:
             messagebox.showerror(title, str(exc), parent=win)
             return
         messagebox.showinfo(title, str(path), parent=win)
@@ -149,10 +185,17 @@ def show(parent, lang, folder=None):
         widget.pack(side="left", padx=(0, 6))
         return widget
 
-    button(tr("Add diagnostics", "Ajouter des diagnostics"), add, "Accent.TButton")
+    if firmware:
+        button(tr("Add before", "Ajouter avant"), lambda: add(True), "Accent.TButton")
+        button(tr("Add after", "Ajouter après"), add)
+    else:
+        button(tr("Add diagnostics", "Ajouter des diagnostics"), add, "Accent.TButton")
     button(tr("Remove selected", "Retirer la sélection"), remove)
     save_button = button(tr("Save JSON", "Enregistrer JSON"), save)
-    button(tr("Demo", "Démo"), demo)
+    if not firmware:
+        button(tr("Demo", "Démo"), demo)
+        button(tr("Before / after update", "Avant / après mise à jour"),
+               lambda: show(win, lang, directory, firmware=True))
     refresh()
     scene.focus_set()
     return win

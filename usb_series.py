@@ -196,7 +196,12 @@ def run(r,live,requests,out,seconds,screen,stop,say,wait=120,lang="en"):
                          "Model","Android","Firmware","Security patch","Version code","Android exit codes",
                          "Exit history available","Foreground PSS median (MiB)","Frame source",
                          "Estimated Android frames/s (game FPS may differ)","Sampled intervals",
-                         "Sampled time (s)","P95 interval (ms)","Run ID"])
+                         "Sampled time (s)","P95 interval (ms)","Run ID",
+                         "Android thermal peak (0-6)","Android thermal samples",
+                         "CPU thermal peak (0-6)","GPU thermal peak (0-6)",
+                         "Battery peak (°C)","Battery temperature samples",
+                         "Battery first (°C)","Battery last (°C)","Battery first (%)","Battery last (%)",
+                         "External power observed","Charging observed","Initial panel Hz","Battery saver"])
         def log(g,item,result):
             vals=[g["title"],g["system"],g["path"],item.package,result.get("version"),
                   result.get("etat_observation","skipped"),result.get("duree_observee_s"),
@@ -207,7 +212,13 @@ def run(r,live,requests,out,seconds,screen,stop,say,wait=120,lang="en"):
                   ", ".join(map(str,result.get("codes_sortie_android",[]))),result.get("historique_accessible"),
                   result.get("pss_premier_plan_mediane_mio"),result.get("cadence_source"),result.get("cadence_ips"),
                   result.get("cadence_intervalles"),result.get("cadence_duree_s"),result.get("cadence_p95_ms"),
-                  result.get("run_id")]
+                  result.get("run_id"),result.get("thermique_max"),result.get("thermique_echantillons"),
+                  result.get("thermique_cpu_max"),result.get("thermique_gpu_max"),
+                  result.get("batterie_max_c"),result.get("batterie_echantillons"),
+                  result.get("batterie_debut_c"),result.get("batterie_fin_c"),
+                  result.get("batterie_debut_pct"),result.get("batterie_fin_pct"),
+                  result.get("alimentation_externe"),result.get("batterie_en_charge"),
+                  (result.get("display_mode") or {}).get("hz"),result.get("low_power")]
             writer.writerow([r.csvsafe(x) for x in vals])
             f.flush()
         for item in requests:

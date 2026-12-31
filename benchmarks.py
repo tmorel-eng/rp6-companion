@@ -5,13 +5,14 @@ and loaded game update are player declarations. The device never gets written.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 from pathlib import Path
 import re
 from statistics import median
 
 import diagnostic_usb as usb
+import device_rp6
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,11 @@ class Protocol:
     screen: bool
     guided: bool
     process: str
+    panel: tuple[int, int, float] | None = None
+    saver: bool | None = None
+    powered: bool | None = None
+    charging: bool | None = None
+    thermal_known: tuple[bool, ...] = (False, False, False)
 
 
 @dataclass(frozen=True)
@@ -72,6 +78,45 @@ def _number(value, low=0, high=10**6):
     return type(value) in (float, int) and low <= value <= high
 
 
+def _conditions(report, focused, fr):
+    """Treat unavailable readings as a separate protocol, including 3.2 files."""
+    invalid = ("Télémétrie invalide ou alimentation variable. Refaire cet essai." if fr else
+               "Invalid telemetry or changing power conditions. Repeat this run.")
+    samples = [s["telemetrie"] for s in focused if "telemetrie" in s]
+    if not all(isinstance(s, dict) for s in samples):
+        raise ValueError(invalid)
+    known = []
+    for key in ("thermique", "thermique_cpu", "thermique_gpu"):
+        peak = report.get(key + "_max")
+        values = [s[key] for s in samples if s.get(key) is not None]
+        if any(type(v) is not int or not 0 <= v <= 6 for v in [peak, *values] if v is not None):
+            raise ValueError(invalid)
+        if any(v >= 3 for v in [peak, *values] if v is not None):
+            raise ValueError("Limitation thermique sévère ou supérieure. Laisser refroidir puis refaire l’essai."
+                             if fr else "Severe or higher thermal throttling. Let the device cool and repeat the run.")
+        if samples and peak != max(values, default=None):
+            raise ValueError(invalid)
+        known.append(peak is not None)
+    flags = []
+    for key in ("alimentation_externe", "batterie_en_charge"):
+        flag = report.get(key)
+        values = [s.get(key) for s in samples]
+        if any(type(v) is not bool for v in [flag, *values] if v is not None):
+            raise ValueError(invalid)
+        if samples and any(v is not flag for v in values):
+            raise ValueError(invalid)
+        flags.append(flag)
+    if flags == [False, True]:
+        raise ValueError(invalid)
+    mode = device_rp6._checked_mode(report.get("display_mode"))
+    saver = report.get("low_power")
+    if ((report.get("display_mode") is not None and not mode) or
+            (saver is not None and type(saver) is not bool)):
+        raise ValueError(invalid)
+    panel = (mode["width"],mode["height"],round(mode["hz"],2)) if mode else None
+    return dict(powered=flags[0], charging=flags[1], thermal_known=tuple(known), panel=panel, saver=saver)
+
+
 def trial(report, settings, scene, revision, lang="en"):
     """Validate a clean run before admitting any metrics to the comparison."""
     fr = lang == "fr"
@@ -81,8 +126,8 @@ def trial(report, settings, scene, revision, lang="en"):
     d = report if isinstance(report, dict) else {}
     if not all(isinstance(d.get(k), str) and re.fullmatch("[a-f0-9]{32}", d[k])
                for k in ("run_id", "game_key", "device_key")) or type(d.get("demo")) is not bool:
-        raise ValueError("Choisir un diagnostic lié ou une série USB de la version 3.2." if fr else
-                         "Choose a 3.2 linked diagnostic or guided USB observation.")
+        raise ValueError("Choisir un diagnostic lié ou une série USB de la version 3.2 ou ultérieure." if fr else
+                         "Choose a linked diagnostic or guided USB observation from 3.2 or newer.")
     if (not all(_text(d.get(k)) for k in ("modele_android", "firmware", "paquet", "version"))
             or any(d.get(k) is not None and not _text(d[k]) for k in ("version_android", "correctif_android"))
             or not re.fullmatch(usb.PATTERN, d["paquet"]) or type(d.get("version_code")) is not int
@@ -139,7 +184,7 @@ def trial(report, settings, scene, revision, lang="en"):
     protocol = Protocol(d["demo"], d["game_key"], revision.strip(), scene.strip(), d["device_key"],
                         d["modele_android"], d["firmware"], d.get("version_android"), d.get("correctif_android"),
                         d["paquet"], d["version"], d["version_code"],
-                        seconds, d["analyse_images"], guided, target)
+                        seconds, d["analyse_images"], guided, target, **_conditions(d, focused, fr))
     label = d["essai"] if _text(d.get("essai")) else ""
     return Trial(protocol, d["run_id"], " ".join(settings.split()), max(peaks), min(free, default=None),
                  source, p95, label)
@@ -152,9 +197,14 @@ def check_group(trials, lang="en"):
                          "The same run was added more than once.")
     if len({t.protocol for t in trials}) > 1:
         raise ValueError("Ne pas mélanger démo et essais réels. Vérifier le jeu, la scène, l’appareil, "
-                         "les versions, la durée et les modes de lancement et de capture." if lang == "fr" else
+                         "les versions, le mode d’écran, l’économiseur, l’alimentation, la télémétrie, la durée et les modes de lancement et de capture." if lang == "fr" else
                          "Keep demo and real tests separate. Check game, scene, device, versions, "
-                         "duration, launch and screen sampling modes.")
+                         "display mode, battery saver, power, telemetry, duration, launch and screen sampling modes.")
+
+
+def _timing_source(trials):
+    sources = {t.source for t in trials}
+    return trials[0].source if len(sources) == 1 else None
 
 
 def compare(trials, lang="en"):
@@ -168,8 +218,7 @@ def compare(trials, lang="en"):
         raise ValueError("Ajouter au moins deux réglages différents." if lang == "fr" else
                          "Add at least two different settings.")
     p = trials[0].protocol
-    sources = {t.source for t in trials}
-    timing = len(sources) == 1 and None not in sources
+    timing = _timing_source(trials) is not None
     rows = []
     for group in groups.values():
         values = [t.p95 if timing else t.peak for t in group]
@@ -185,11 +234,23 @@ def compare(trials, lang="en"):
     return dict(schema=1, demo=p.demo, gameplay_tested=False, scene=p.scene, revision=p.revision,
                 first_test=trials[0].label,
                 game_key=p.game_key, model=p.model, firmware=p.firmware, android=p.android,
-                patch=p.patch, package=p.package,
+                patch=p.patch, package=p.package, powered=p.powered, charging=p.charging,
+                thermal_known=list(p.thermal_known), panel=p.panel, saver=p.saver,
                 version=p.version, build=p.build, seconds=p.seconds, screen=p.screen, guided=p.guided,
                 metric="p95_ms" if timing else "peak_pss_mib", source=trials[0].source if timing else None,
                 baseline=baseline["settings"], ranking=rows, repeated=all(r["runs"] >= 3 for r in rows),
                 overlap=any(rows[0]["high"] >= r["low"] for r in rows[1:]))
+
+
+def _power_note(result, fr):
+    labels = ("non", "oui") if fr else ("no", "yes")
+    missing = "inconnue" if fr else "unknown"
+    power = labels[result["powered"]] if type(result.get("powered")) is bool else missing
+    charging = labels[result["charging"]] if type(result.get("charging")) is bool else missing
+    saver = labels[result["saver"]] if type(result.get("saver")) is bool else missing
+    panel = f'{result["panel"][2]} Hz' if result.get("panel") else "—"
+    return (f"Alimentation externe · {power} · Charge · {charging} · Écran · {panel} · Économiseur · {saver}" if fr else
+            f"External power · {power} · Charging · {charging} · Panel · {panel} · Battery saver · {saver}")
 
 
 def format_result(result, lang="en"):
@@ -203,6 +264,8 @@ def format_result(result, lang="en"):
         lines.append(("Premier essai · " if fr else "First test · ") + result["first_test"])
     lines.append(f'{result["model"]} · {result["package"]} {result["version"]} ({result["build"]}) · '
                  f'{result["seconds"]} s · {result["scene"]} · {result["revision"]}')
+    if not result["demo"]:
+        lines.append(_power_note(result, fr))
     if timing:
         lines.append(("Intervalles Android, 95e centile médian, plus court en premier" if fr else
                       "Android frame intervals, median 95th percentile, shortest first") + f' ({result["source"]})')
@@ -243,3 +306,97 @@ def example():
                                     PSS_Mio=peak-s, MemAvailable_Mio=2000+s) for s in (0, 4, 8, 12)])
         runs.append(trial(report, ("2×", "1×")[i % 2], "Demo", "1.0"))
     return runs
+
+
+def check_firmware(before, after, lang="en"):
+    """Check even a partial pair so the UI can reject a bad batch atomically."""
+    fr = lang == "fr"
+    check_group(before, lang)
+    check_group(after, lang)
+    runs = [*before, *after]
+    if any(t.protocol.demo or not _text(t.protocol.firmware) for t in runs):
+        raise ValueError("Utiliser des mesures réelles avec un micrologiciel identifié." if fr else
+                         "Use real observations with a known firmware build.")
+    if len({t.settings for t in runs}) > 1:
+        raise ValueError("Garder les mêmes réglages avant et après la mise à jour." if fr else
+                         "Use identical settings before and after the update.")
+    if not before or not after:
+        return
+    old, new = before[0].protocol, after[0].protocol
+    if old.firmware.strip().casefold() == new.firmware.strip().casefold():
+        raise ValueError("Il faut deux versions de micrologiciel différentes." if fr else
+                         "Two different firmware builds are required.")
+    # Android version and security patch can move with the firmware. Every
+    # other protocol field and the unique-run constraint still apply.
+    aligned = replace(new, firmware=old.firmware, android=old.android, patch=old.patch)
+    check_group([*before, *(replace(t, protocol=aligned) for t in after)], lang)
+
+
+def firmware_result(before, after, lang="en"):
+    """Before/after medians and ranges. Do not rank or infer a cause."""
+    check_firmware(before, after, lang)
+    if min(len(before), len(after)) < 3:
+        raise ValueError("Il faut au moins trois essais avant et trois après la mise à jour." if lang == "fr" else
+                         "Use at least three runs before and three after the update.")
+    first = before[0]
+    p = first.protocol
+    source = _timing_source([*before, *after])
+
+    def batch(runs):
+        protocol = runs[0].protocol
+        return dict(firmware=protocol.firmware, android=protocol.android, patch=protocol.patch,
+                    run_ids=[t.run_id for t in runs])
+
+    def change(field):
+        a = [getattr(t, field) for t in before]
+        b = [getattr(t, field) for t in after]
+        return dict(before=median(a), after=median(b), delta=round(median(b) - median(a), 3),
+                    before_range=[min(a), max(a)], after_range=[min(b), max(b)],
+                    overlap=max(min(a), min(b)) <= min(max(a), max(b)))
+
+    return dict(schema="firmware-comparison-v1", gameplay_tested=False, model=p.model, game_key=p.game_key,
+                first_test=first.label,
+                scene=p.scene, revision=p.revision, settings=first.settings, package=p.package,
+                version=p.version, build=p.build, seconds=p.seconds, screen=p.screen, guided=p.guided,
+                powered=p.powered, charging=p.charging, thermal_known=list(p.thermal_known), panel=p.panel, saver=p.saver,
+                before=batch(before), after=batch(after), peak_pss_mib=change("peak"),
+                source=source, p95_ms=change("p95") if source else None)
+
+
+def format_firmware(result, lang="en"):
+    fr = lang == "fr"
+    lines = [
+        f'{result["model"]} · {result["package"]} {result["version"]} ({result["build"]}) · {result["seconds"]} s',
+        f'{result["scene"]} · {result["revision"]} · {result["settings"]}',
+        _power_note(result, fr),
+    ]
+    if result["first_test"]:
+        lines.insert(0, ("Premier essai · " if fr else "First test · ") + result["first_test"])
+    for key, label in (("before", "Avant" if fr else "Before"), ("after", "Après" if fr else "After")):
+        group = result[key]
+        lines.append(f'{label} · {group["firmware"]} · Android {group["android"] or "?"} · '
+                     f'{group["patch"] or "—"} (n={len(group["run_ids"])})')
+    lines.append("Médianes [min – max] et écart après − avant" if fr else
+                 "Medians [min – max] and change after − before")
+
+    def metric(key, label, unit):
+        data = result[key]
+        def span(phase):
+            low, high = data[phase + "_range"]
+            return f"{data[phase]:g} [{low:g} – {high:g}]"
+        suffix = (" · plages superposées" if fr else " · ranges overlap") if data["overlap"] else ""
+        return f'{label} ({unit}) · {span("before")} → {span("after")} ({data["delta"]:+g}){suffix}'
+
+    if result["source"]:
+        lines.append(metric("p95_ms", "P95 Android · " + result["source"], "ms"))
+    else:
+        lines.append("Cadence Android non comparable. Mémoire uniquement." if fr else
+                     "Android timing not comparable. Memory only.")
+    lines.append(metric("peak_pss_mib", "Pic PSS" if fr else "Peak PSS", "Mio" if fr else "MiB"))
+    lines.append("Ces écarts ne prouvent ni un effet du micrologiciel ni un changement des FPS du jeu." if fr else
+                 "These differences cannot establish a firmware effect or a change in game FPS.")
+    return "\n".join(lines)
+
+
+def compare_firmware(before: list[Trial], after: list[Trial], lang="en") -> str:
+    return format_firmware(firmware_result(before, after, lang), lang)

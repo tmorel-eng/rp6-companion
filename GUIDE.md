@@ -1,4 +1,4 @@
-# RP6 Companion 3.2 preview
+# RP6 Companion 3.3 preview
 
 [Guide en français](LISEZ-MOI.md) · [Evidence and limits](SOURCES.md) · [Report a finding](CONTRIBUTING.md)
 
@@ -9,13 +9,29 @@
 | Setup | How to start |
 |---|---|
 | Windows x64, build the EXE locally | Double-click **Construire_Windows.bat** in the extracted source ZIP. Accept the downloads with **Y** or **O**. The builder tests the app and opens the **RP6-Companion** folder. Start **RP6-Companion.exe**. Keep its folder intact. [Local build guide](WINDOWS.md) |
-| Windows x64, completed GitHub build | When the [Windows build](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml) succeeds, sign in and download **RP6-Companion-3.2-dev-Windows-x64.zip**. Extract it and open **RP6-Companion.exe**. |
+| Windows x64, completed GitHub build | When the [Windows build](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml) succeeds, sign in and download **RP6-Companion-3.3-dev-Windows-x64.zip**. Extract it and open **RP6-Companion.exe**. |
 | Windows x64 source ZIP, no Python installed | Extract the whole ZIP and open **Start_Windows.bat** on a current Windows system with Windows PowerShell 5.1 and tar.exe. Agree to the first download with **Y** or **O**. The script checks the SHA-256 from the [pinned Astral manifest](https://github.com/astral-sh/uv/blob/26bb5c78b06c26b55bf29f766eeb5ab703ad0f1d/crates/uv-python-managed/download-metadata.json#L82515-L82516). The archive stays in `%LOCALAPPDATA%\RP6Companion` for offline use. The temporary runtime is removed on normal exit. |
 | Source with Python installed | Use Python 3.10+ with Tcl/Tk. Run `python3 retroid_audit.py` from the extracted folder. On Windows use `py -3 retroid_audit.py` or **Lancer_Retroid.bat**. |
 
 The app follows the system language for French, otherwise it starts in English. Change **English / Français** in the top right when idle. Open a freshly generated report to see the new language. User notes, game names, paths, public IDs, technical fields and machine-readable status codes keep their original values.
 
 Try **Settings → Demo → Open report** before scanning. The sample library contains eight fictional records, including an original and its conversion. Choose a private output folder, separate from your games. Keep that folder for subsequent scans and tests.
+
+## Set up the emulators once
+
+1. Open **Home → Emulator presets**. The first screen lists common emulator families. **USB inventory** narrows it to apps recognized in a saved device JSON. Choose **Simulation** to preview two fictional files offline.
+2. Select Balanced, Battery or Quality. Open an exported **ppsspp.ini** or **GFX.ini** from the installed build. Review the exact changes. **Export both copies** creates a fresh local folder with the original, a proposed copy and recovery instructions. Keep this folder private.
+3. Back up your settings and saves. Apply the suggested values once in the emulator’s global menu or use its authorized configuration access as explained in the exported README. Test a representative game and a demanding one. Automatic fixes and existing per-game overrides still apply. Keep exceptions for the few games that need them.
+
+[Target values and limits](SOURCES-SETUP.md) · [Dolphin](SOURCES-DOLPHIN.md) · [PPSSPP](SOURCES-PPSSPP.md)
+
+## Choose the next test
+
+**Home → 8 GB optimizer → Open simulation** works offline. The seven incidents and measurements are invented to illustrate decisions. One Wii U example has no measurement. The firmware comparison under each example uses the same two fictional inventories. Changing goals never writes to Android.
+
+**My library** uses the last nonempty PC and USB scans in the output folder. Each copy keeps its own observations. The newest local record by modification time must be a supported, matching USB diagnostic. A newer manual record or tied times can require a fresh test. The tool cannot verify that an old observation is still valid after changing device, driver or firmware. Re-test after changes. For one file choose its emulated platform and **Open diagnostic**. These private HTML files contain game titles, configuration advice and selected device readings.
+
+The plan prioritizes thermal warnings and recorded exits. It suggests one test, a success check and how to undo it. Review title fixes before changing a setting. Readings are optional. Missing values remain unknown. Battery temperature describes the battery. Android P95 is an interval between frames observable by Android. Confirm actual game speed in the emulator and test battery drain separately without USB.
 
 ## Home and family library
 
@@ -32,10 +48,14 @@ After setting up ADB, **Home → Device & emulators** reads the connected device
 
 **Inspect OTA** reads only the text metadata from an Android update ZIP or a standalone metadata file. The fields describe required and target builds. They cannot establish authenticity, memory variant, installation safety or performance. The tool never installs the update or extracts the payload. After a vendor update, record a fresh baseline. Check stick directions, vibration, display orientation and TV output. Only compare settings within one firmware revision.
 
+Detection also saves a companion **device-*.json** with selected build and package information. In **8 GB optimizer**, choose **Compare inventories** to compare two captures, or **Check OTA requirements** to compare one with local update metadata. Missing requirements stay unknown. Keep the two inventory files and check the same device was used. The Android battery saver flag and internal panel refresh rate are snapshots. A 120 Hz reading cannot establish game FPS.
+
+In **Compare settings → Before / after update**, add three complete linked runs from each of two builds using **Add before** and **Add after**. Keep the same settings, emulator version and game scene. Peak PSS changes are shown alongside Android interval changes when coverage permits. A difference cannot identify the cause. The ordinary A/B mode continues to require one build.
+
 ## Compare settings
 
 1. Set a single option in your emulator. Start a linked test or a guided USB test. Repeat the same scene for the same duration after the initial compilation. Keep cooling, power mode and capture options consistent.
-2. In **Home → Compare settings**, fill in the scene, actual game version and first setting. Confirm and add the corresponding 3.2 diagnostic JSON files. Repeat for the next setting. Alternate at least three independent runs per setting. The app cannot verify what scene or options you used.
+2. In **Home → Compare settings**, fill in the scene, actual game version and first setting. Confirm and add the corresponding 3.3 diagnostic JSON files. Repeat for the next setting. Alternate at least three independent runs per setting. The app cannot verify what scene or options you used.
 3. The tool rejects mismatched runs, duplicate IDs and inconclusive or incident reports. Review rejected runs separately and rule out unstable settings even if other runs were faster. The comparator ranks the median of Android frame-interval 95th percentiles when all samples qualify. Otherwise it ranks only median peak foreground PSS memory. Android timing can include menus and cannot establish game FPS. Ranges may overlap. Save a private comparison JSON for retesting. No emulator settings are overwritten.
 
 Keep USB reports private. Diagnostics include a stable device matching hash derived from the USB serial, package versions and game labels. The raw serial is omitted. Self-tests and demos use synthetic inputs.
@@ -48,11 +68,21 @@ Choose **Preview**. Matching files and card-only files are untouched. By default
 
 If interrupted, previously completed files remain. Keep backups. Inspect any partial file, preview again and restore originals from the backup folder if necessary. Eject safely. The tool does not move saves out of private emulator folders or synchronize deletions.
 
-## Command line examples for 3.2
+## Command line examples for 3.3
 
 From the source folder with Python installed, run any of the following. Add `--lang fr` for French.
 
 ```text
+python retroid_audit.py presets --demo
+python retroid_audit.py presets --ini ppsspp.ini --goal balanced --export results
+python retroid_audit.py presets --inventory device-example.json
+python retroid_audit.py optimize --demo --out results
+python retroid_audit.py optimize --out results --goal battery
+python retroid_audit.py optimize --out results --system ps3 --diagnostic diagnostic-example.json
+python retroid_audit.py firmware --demo
+python retroid_audit.py firmware --before device-a.json --after device-b.json
+python retroid_audit.py firmware --before device-a.json --ota update.zip
+python retroid_audit.py firmware-test --settings 1x --revision 1.0 --scene Bridge --before a1.json a2.json a3.json --after b1.json b2.json b3.json
 python retroid_audit.py gallery --demo --out results
 python retroid_audit.py gallery --kids --out results
 python retroid_audit.py compare --demo

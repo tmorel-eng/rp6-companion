@@ -1,5 +1,7 @@
 """English interface strings keyed by the original French labels."""
 LABELS = {
+    'Profils émulateurs':'Emulator presets',
+    'Optimisation 8 Go':'8 GB optimizer',
     'Vérifier la connexion':'Check connection',
     'Tester le programme':'Test application',
     'Vérification de l’installation':'Installation check',

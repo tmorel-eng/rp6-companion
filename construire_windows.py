@@ -76,7 +76,8 @@ def _package(base, root, unpack, run=subprocess.run):
     (app / "tools").mkdir()
     for doc in ("README.md", "GUIDE.md", "WINDOWS.md", "LISEZ-MOI.md", "CONTRIBUTING.md",
                 "tools/UTILITAIRES.txt", "SOURCES.md", "SOURCES-USB.md", "SOURCES-TITRES.md",
-                "SOURCES-LANCEURS.md"):
+                "SOURCES-FIRMWARE.md", "SOURCES-OPTIMIZER.md",
+                "SOURCES-SETUP.md", "SOURCES-DOLPHIN.md", "SOURCES-PPSSPP.md", "SOURCES-LANCEURS.md"):
         shutil.copyfile(base / doc, app / doc)
     bundle = root / "portable.zip"
     with zipfile.ZipFile(bundle, "x", compression=zipfile.ZIP_DEFLATED) as z:

@@ -11,7 +11,7 @@ def command_args(argv):
     """Also accept --lang before a local subcommand."""
     args = list(argv)
     offset = 2 if args[:1] == ["--lang"] else 1 if args and args[0].startswith("--lang=") else 0
-    if offset and len(args)>offset and args[offset] in ("audit","convert","advice","conseils","usb","check","gallery","sync-sd","device","compare","ota"):
+    if offset and len(args)>offset and args[offset] in ("audit","convert","advice","conseils","usb","check","gallery","sync-sd","device","compare","ota","optimize","firmware","firmware-test","presets"):
         args.insert(0,args.pop(offset))
     return args
 

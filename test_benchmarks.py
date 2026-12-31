@@ -1,5 +1,5 @@
 """Simulated Android and Tk boundaries. No console, display or external files."""
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -123,10 +123,76 @@ class Comparisons(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "diagnostic"):
                 bench.read(self.path, "fr")
 
-    @unittest.skipIf(ui is None, "Tk unavailable")
-    def test_dialog_add_compare_export_remove(self):
-        second = self.out / "diagnostic-2.json"
-        second.write_text(json.dumps(dict(self.raw, run_id="d"*32)), encoding="utf-8")
+    def firmware_batches(self):
+        before, after = [], []
+        for i, p95 in enumerate((19, 20, 90, 15, 16, 17)):
+            updated = i >= 3
+            report = dict(self.raw, run_id=f"{i:032x}", firmware="Build B" if updated else "Build A",
+                          version_android="15" if updated else "14",
+                          correctif_android="2026-03-01" if updated else "2026-01-05",
+                          cadence_source="SurfaceFlinger", cadence_intervalles=150,
+                          cadence_duree_s=5, cadence_p95_ms=p95)
+            batch = after if updated else before
+            batch.append(bench.trial(report, "1×", "Bridge", "1.2"))
+        return before, after
+
+    def test_firmware_comparison_reports_deltas_without_ranking(self):
+        before, after = self.firmware_batches()
+        result = bench.firmware_result(before, after)
+        self.assertNotIn("ranking", result)
+        self.assertNotIn("PRIVATE-SERIAL", json.dumps(result))
+        self.assertEqual(result["p95_ms"]["delta"], -4)
+        self.assertFalse(result["p95_ms"]["overlap"])
+        self.assertEqual(result["peak_pss_mib"]["delta"], 0)
+        self.assertTrue(result["peak_pss_mib"]["overlap"])
+        text = bench.compare_firmware(before, after)
+        self.assertIn("Build A", text)
+        self.assertIn("Build B", text)
+        self.assertIn("(-4)", text)
+        self.assertIn("cannot establish", text)
+        self.assertIn("ne prouvent", bench.compare_firmware(before, after, "fr"))
+        after[0] = replace(after[0], source="gfxinfo")
+        self.assertIn("Memory only", bench.compare_firmware(before, after))
+
+    def test_firmware_comparison_requires_two_coherent_real_batches(self):
+        before, after = self.firmware_batches()
+        for old, new in ((before[:2], after), (before, []), (before, after[:2]), (before, before),
+                         (before, [*after, before[0]]), (bench.example()[:3], after)):
+            with self.assertRaises(ValueError):
+                bench.compare_firmware(old, new)
+        for changes in (dict(model="Other"), dict(device_key="x"*32), dict(version="3"),
+                        dict(scene="Castle"), dict(revision="2.2"), dict(game_key="d"*32),
+                        dict(seconds=90), dict(guided=True), dict(powered=False), dict(screen=True),
+                        dict(thermal_known=(False,)*3), dict(firmware="build a"), dict(demo=True)):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                batch = [replace(t, protocol=replace(t.protocol, **changes)) for t in after]
+                bench.compare_firmware(before, batch)
+        with self.assertRaisesRegex(ValueError, "settings"):
+            bench.compare_firmware(before, [replace(t, settings="2×") for t in after])
+        with self.assertRaisesRegex(ValueError, "more than once"):
+            bench.compare_firmware(before, [replace(after[0], run_id=before[0].run_id), *after[1:]])
+
+    def test_severe_or_mixed_conditions_do_not_enter_a_comparison(self):
+        for key in ("thermique_max", "thermique_cpu_max", "thermique_gpu_max"):
+            for value in (3, 6, 8, True, 2.7):
+                with self.subTest(field=key, value=value), self.assertRaises(ValueError):
+                    self.other(**{key: value})
+        for change in (dict(thermique=3), dict(alimentation_externe=False), dict(batterie_en_charge=False)):
+            samples = json.loads(json.dumps(self.raw["mesures"]))
+            samples[0]["telemetrie"].update(change)
+            with self.assertRaises(ValueError):
+                self.other(mesures=samples)
+        legacy = {key: value for key, value in self.raw.items() if not key.startswith(("thermique", "batterie", "alimentation"))}
+        legacy["mesures"] = [{k: v for k, v in row.items() if k != "telemetrie"} for row in self.raw["mesures"]]
+        old = bench.trial(legacy, "2×", "Bridge", "1.2")
+        bench.compare([old, replace(old, run_id="c"*32, settings="1×")])
+        with self.assertRaises(ValueError):
+            bench.compare([old, self.b])
+        with self.assertRaises(ValueError):
+            bench.compare([self.a, replace(self.b, protocol=replace(self.b.protocol, powered=False, charging=False))])
+
+    @contextmanager
+    def dialog(self, firmware=False):
         with ExitStack() as stack:
             def mock(obj, name):
                 return stack.enter_context(patch.object(obj, name))
@@ -143,13 +209,45 @@ class Comparisons(unittest.TestCase):
             output = mock(ui, "ScrolledText").return_value
             tree = mock(ui.ttk, "Treeview").return_value
             ask = mock(ui.filedialog, "askopenfilenames")
-            ask.side_effect = [(str(self.path),), (str(self.path),), (str(second),)]
             mock(ui.filedialog, "askdirectory").return_value = str(self.out)
             errors = mock(ui.messagebox, "showerror")
             mock(ui.messagebox, "showinfo")
-            ui.show(parent, "en", self.out)
+            ui.show(parent, "en", self.out, firmware=firmware)
             click = {c.kwargs["text"]: c.kwargs["command"] for c in button.call_args_list}
             fields[0].get.return_value, fields[1].get.return_value = "Bridge", "1.2"
+            yield click, fields, ask, errors, tree, output
+
+    @unittest.skipIf(ui is None, "Tk unavailable")
+    def test_dialog_firmware_batches_and_export(self):
+        paths = []
+        for i in range(6):
+            path = self.out / f"diagnostic-firmware-{i}.json"
+            path.write_text(json.dumps(dict(self.raw, run_id=f"{i:032x}", firmware="A" if i < 3 else "B")),
+                            encoding="utf-8")
+            paths.append(str(path))
+        with self.dialog(True) as (click, fields, ask, errors, tree, output):
+            fields[2].get.return_value = "1×"
+            ask.side_effect = [paths[:3], paths[:1], paths[3:]]
+            click["Add before"]()
+            fields[2].configure.assert_called_with(state="readonly")
+            click["Add after"]()
+            errors.assert_called_once()
+            self.assertEqual(tree.insert.call_count, 3)
+            click["Add after"]()
+            self.assertIn("After · B", output.insert.call_args.args[1])
+            click["Save JSON"]()
+            result, = self.out.glob("firmware-comparison-*.json")
+            self.assertEqual(len(json.loads(result.read_bytes())["after"]["run_ids"]), 3)
+            tree.selection.return_value = [f"{0:032x}"]
+            click["Remove selected"]()
+            self.assertIn("Before · 2", output.insert.call_args.args[1])
+
+    @unittest.skipIf(ui is None, "Tk unavailable")
+    def test_dialog_add_compare_export_remove(self):
+        second = self.out / "diagnostic-2.json"
+        second.write_text(json.dumps(dict(self.raw, run_id="d"*32)), encoding="utf-8")
+        with self.dialog() as (click, fields, ask, errors, tree, output):
+            ask.side_effect = [(str(self.path),), (str(self.path),), (str(second),)]
             fields[2].get.return_value = "A"
             click["Add diagnostics"]()
             fields[2].get.return_value = "B"
