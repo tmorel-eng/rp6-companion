@@ -168,7 +168,7 @@ def browser_probe(folder):
 
 def desktop_probe(folder):
     import tkinter as tk
-    import sync_ui, benchmark_ui, shelf_ui, coach_ui
+    import sync_ui, benchmark_ui, shelf_ui, coach_ui, os_lab_ui
     import time
     root = tk.Tk()
     try:
@@ -179,6 +179,7 @@ def desktop_probe(folder):
         for lang in ("fr","en"):
             for window in (lambda:sync_ui.show(root,lang), lambda:benchmark_ui.show(root,lang),
                            lambda:coach_ui.show(root,lang,Path(folder),r,None,None,None),
+                           lambda:os_lab_ui.show(root,lang,Path(folder),None,None,None),
                            lambda:coach_ui.profiles(root,lang,Path(folder),None),
                            lambda:shelf_ui.edit(root,lang,Path(folder),dict(g,console="PSP",status="À tester"),lambda:None)):
                 win=window()

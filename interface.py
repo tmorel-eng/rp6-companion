@@ -23,6 +23,8 @@ import gallery
 import device_rp6
 import benchmark_ui
 import coach_ui
+import os_lab_ui
+import os_lab
 import coach
 import sync_ui
 import ota_info
@@ -730,6 +732,8 @@ def show(r, *, check_output=None):
     btn(row,"Console et émulateurs",inspect_device,True)
     btn(row,"Comparer les réglages",open_compare)
     btn(row,"Lire une mise à jour",inspect_update)
+    btn(row,"Android 13 et 17",lambda:os_lab_ui.show(win,lang,dest(),run,openpath,popup,cancel.is_set)
+        if not busy else None)
     hint(home,"Détecte la console par USB, lance des essais dans Bibliothèque USB puis compare les diagnostics. Le lecteur OTA affiche seulement les métadonnées d’un fichier local.")
     row=line(home)
     btn(row,"Optimisation 8 Go",open_optimizer,True)
@@ -777,6 +781,7 @@ def show(r, *, check_output=None):
                 switch_lang(None)
                 setcards(make(atelier.example(),check_output/code,opts(),True),True,True)
                 coach.export(r,check_output/code,demo=True,lang=code)
+                os_lab.export(check_output/code, code, demo=True)
                 for kids in (False,True):
                     gallery.export(check_output/code,cards,kids=kids,demo=True,lang=code,report=report_path)
                 win.update_idletasks()

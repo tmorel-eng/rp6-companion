@@ -1,6 +1,18 @@
-# RP6 Companion 3.3 preview
+# RP6 Companion 3.4 preview
 
 [Guide en français](LISEZ-MOI.md) · [Evidence and limits](SOURCES.md) · [Report a finding](CONTRIBUTING.md)
+
+## Android 13 and 17
+
+Open **Home → Android 13 and 17**. The app creates local HTML worksheets. **Open checklist** gives you a blank preparation sheet. **Simulation** uses two synthetic inventories and six simulated PPSSPP runs. Open each tab and try marking a working feature on Android 13 and an issue on Android 17. **Save answers** writes only the preparation checks, hardware selections and notes as JSON. Keep the matching HTML. Load answers only into the same type of sheet and verify the session. No automatic storage or upload occurs.
+
+1. **Start on Retroid Android 13.** Check the RAM variant from purchase information. Run **Home → Device & emulators**, then **Prepare → Use Android 13 inventory**. Inspect the Measurements tab. An ARM 32-bit reading deserves an ARM64 compatibility check before considering LineageOS. A dash or unknown ABI means no usable evidence. This inventory does not make a backup.
+2. **Preserve two exports off the console.** Export normal saves, memory cards, emulator profiles and settings. In **Check saves** select two existing, quiet local folders. Paths and file data are compared recursively by SHA-256. Links, overlapping folders, nonportable names and some synchronized folders are rejected. Empty directory structure, timestamps, permissions and files outside the selected trees are outside this check. Use separate media and actually load a copy.
+3. **Record the baseline.** Keep first launch and compilation failures separate. Warm up one game and repeat a fixed 60–120 second scene at least three times. Use linked observations from the USB library. Use the same PC, handheld, copy, paths, emulator build, driver, revision, renderer, controls, power source, brightness, cooling, scene and refresh rate. Keep a log of unsuccessful runs and in-game FPS. Complete the Hardware tab before any OS change.
+4. **Compare only if you already have both sets.** In **Compare runs**, choose one device inventory and 3–12 linked JSON diagnostics per OS. Describe the game revision, route and settings. Confirm the same 8 GB unit running Retroid Android 13 and LineageOS 24.0 on Android 17. Changed game or device identifiers can prevent pairing after a reset. Keep those data sets separate. The worksheet cannot certify the OS or confirm identical play.
+5. **Interpret the charts.** Each scale spans observed values for one metric. The line covers the range and the marker indicates the median. Equal values share a dot. Lower Android P95 means shorter long intervals. Lower peak PSS or higher minimum available memory may improve headroom. Sample spread is descriptive. Overlapping ranges do not establish equivalence. Incompatible timing yields a memory-only result. Keep crashes and controller regressions in the decision even when smooth runs look promising.
+
+Review the [source investigation](SOURCES-LINEAGE.md) and [recovery findings](SOURCES-RESTORE.md) before considering any change. There is no verified manufacturer rollback for the 8 GB version in this research. The application cannot install or restore Android.
 
 ## Start on your computer
 
@@ -9,7 +21,7 @@
 | Setup | How to start |
 |---|---|
 | Windows x64, build the EXE locally | Double-click **Construire_Windows.bat** in the extracted source ZIP. Accept the downloads with **Y** or **O**. The builder tests the app and opens the **RP6-Companion** folder. Start **RP6-Companion.exe**. Keep its folder intact. [Local build guide](WINDOWS.md) |
-| Windows x64, completed GitHub build | When the [Windows build](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml) succeeds, sign in and download **RP6-Companion-3.3-dev-Windows-x64.zip**. Extract it and open **RP6-Companion.exe**. |
+| Windows x64, completed GitHub build | When the [Windows build](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml) succeeds, sign in and download **RP6-Companion-3.4-dev-Windows-x64.zip**. Extract it and open **RP6-Companion.exe**. |
 | Windows x64 source ZIP, no Python installed | Extract the whole ZIP and open **Start_Windows.bat** on a current Windows system with Windows PowerShell 5.1 and tar.exe. Agree to the first download with **Y** or **O**. The script checks the SHA-256 from the [pinned Astral manifest](https://github.com/astral-sh/uv/blob/26bb5c78b06c26b55bf29f766eeb5ab703ad0f1d/crates/uv-python-managed/download-metadata.json#L82515-L82516). The archive stays in `%LOCALAPPDATA%\RP6Companion` for offline use. The temporary runtime is removed on normal exit. |
 | Source with Python installed | Use Python 3.10+ with Tcl/Tk. Run `python3 retroid_audit.py` from the extracted folder. On Windows use `py -3 retroid_audit.py` or **Lancer_Retroid.bat**. |
 
@@ -55,7 +67,7 @@ In **Compare settings → Before / after update**, add three complete linked run
 ## Compare settings
 
 1. Set a single option in your emulator. Start a linked test or a guided USB test. Repeat the same scene for the same duration after the initial compilation. Keep cooling, power mode and capture options consistent.
-2. In **Home → Compare settings**, fill in the scene, actual game version and first setting. Confirm and add the corresponding 3.3 diagnostic JSON files. Repeat for the next setting. Alternate at least three independent runs per setting. The app cannot verify what scene or options you used.
+2. In **Home → Compare settings**, fill in the scene, actual game version and first setting. Confirm and add the corresponding 3.4 diagnostic JSON files. Repeat for the next setting. Alternate at least three independent runs per setting. The app cannot verify what scene or options you used.
 3. The tool rejects mismatched runs, duplicate IDs and inconclusive or incident reports. Review rejected runs separately and rule out unstable settings even if other runs were faster. The comparator ranks the median of Android frame-interval 95th percentiles when all samples qualify. Otherwise it ranks only median peak foreground PSS memory. Android timing can include menus and cannot establish game FPS. Ranges may overlap. Save a private comparison JSON for retesting. No emulator settings are overwritten.
 
 Keep USB reports private. Diagnostics include a stable device matching hash derived from the USB serial, package versions and game labels. The raw serial is omitted. Self-tests and demos use synthetic inputs.
@@ -68,7 +80,7 @@ Choose **Preview**. Matching files and card-only files are untouched. By default
 
 If interrupted, previously completed files remain. Keep backups. Inspect any partial file, preview again and restore originals from the backup folder if necessary. Eject safely. The tool does not move saves out of private emulator folders or synchronize deletions.
 
-## Command line examples for 3.3
+## Command line examples for 3.4
 
 From the source folder with Python installed, run any of the following. Add `--lang fr` for French.
 

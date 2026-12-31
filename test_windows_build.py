@@ -87,7 +87,7 @@ class WindowsBuild(unittest.TestCase):
     def _fixture(self, valid=True, race=False):
         for name in ("README.md", "GUIDE.md", "WINDOWS.md", "LISEZ-MOI.md", "CONTRIBUTING.md",
                      "tools/UTILITAIRES.txt", "SOURCES.md", "SOURCES-USB.md", "SOURCES-TITRES.md",
-                     "SOURCES-FIRMWARE.md", "SOURCES-OPTIMIZER.md",
+                     "SOURCES-FIRMWARE.md", "SOURCES-LINEAGE.md", "SOURCES-RESTORE.md", "SOURCES-OPTIMIZER.md",
                 "SOURCES-SETUP.md", "SOURCES-DOLPHIN.md", "SOURCES-PPSSPP.md", "SOURCES-LANCEURS.md", "SOURCES-private.md", "test.rom"):
             path = self.base / name
             path.parent.mkdir(exist_ok=True)

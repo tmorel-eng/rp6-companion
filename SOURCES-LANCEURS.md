@@ -1,4 +1,4 @@
-# USB launch contracts for 3.3
+# USB launch contracts for 3.4
 
 The launcher builds a single Android intent for a title already present on the device. It requests a launch and leaves control of the current game and save data with the player. **Save and exit the running game normally before the next request.** Never use a batch of launches as a compatibility score.
 
