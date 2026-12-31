@@ -169,16 +169,31 @@ def browser_probe(folder):
 def desktop_probe(folder):
     import tkinter as tk
     import sync_ui, benchmark_ui, shelf_ui
+    import time
     root = tk.Tk()
     try:
+        # Windows must process the parent's Map event before showing a transient child.
+        root.geometry("800x560")
+        root.update()
         g=ids.game("psp","Game [ULES12345].cso")
         for lang in ("fr","en"):
             for window in (lambda:sync_ui.show(root,lang), lambda:benchmark_ui.show(root,lang),
                            lambda:shelf_ui.edit(root,lang,Path(folder),dict(g,console="PSP",status="À tester"),lambda:None)):
                 win=window()
-                win.update_idletasks()
-                if not win.title() or win.winfo_width() < 100:
-                    raise RuntimeError("Dialog check failed")
+                deadline = time.monotonic() + 3
+                while True:
+                    root.update()
+                    width, height = win.winfo_width(), win.winfo_height()
+                    if win.winfo_ismapped() and width >= 100 and height >= 100:
+                        break
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError(f"Dialog not mapped: {win.title()!r}, {width}x{height}, "
+                                           f"dialog={win.state()}, parent={root.state()}")
+                    time.sleep(.02)
+                if not win.title() or not win.winfo_children():
+                    raise RuntimeError(f"Empty dialog in {lang}")
+                print(f"Tk {lang} {win.title()} {width}x{height}")
                 win.destroy()
+                root.update()
     finally:
         root.destroy()
