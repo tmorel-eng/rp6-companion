@@ -215,3 +215,23 @@ LABELS = {
     'Titre inconnu':'Unknown title','Format inconnu':'Unknown format','Émulateur à préciser':'Unspecified emulator',
     'Réglage à préciser':'Unspecified setting','Console inconnue':'Unknown platform',
 }
+
+LABELS.update({
+    "Démo active • Charger mes jeux pour revenir à la bibliothèque réelle.": "Demo active • Choose Load my games to return to your library.",
+    "Le dossier de résultats a changé. Recharge tes jeux ou relance l’audit.": "The output folder changed. Reload your games or scan again.",
+    "Accueil": "Home", "Galerie": "Gallery", "Mode enfant": "Kids mode",
+    "Favori et accès": "Favorite & access", "Essayer la démo": "Try demo",
+    "Charger mes jeux": "Load my games", "Comparer les réglages": "Compare settings",
+    "Console et émulateurs": "Device & emulators", "Lire une mise à jour": "Inspect OTA",
+    "Synchroniser la microSD": "Sync microSD", "Autotest hors ligne": "Offline self-test",
+    "Choisir un jeu de base issu d’un audit PC ou USB.": "Select a base game from a PC or USB scan.",
+    "Fiche enregistrée. Rouvre la galerie depuis Accueil.": "Card saved. Reopen the gallery from Home.",
+    "Sans console, essaie la démo ou analyse tes jeux dans Audit PC. La galerie réunit les derniers inventaires PC et USB.":
+        "Without a device, try the demo or run a PC scan. The gallery combines your latest PC and USB inventories.",
+    "Dans Conseils, sélectionne un jeu puis Favori et accès. Le mode enfant affiche les copies validées en jeu et autorisées par un parent. C’est une sélection hors ligne, sans verrouillage Android.":
+        "In Settings, select a game and choose Favorite & access. Kids mode shows copies verified during play and approved by a parent. This offline shelf cannot lock Android.",
+    "Détecte la console par USB, lance des essais dans Bibliothèque USB puis compare les diagnostics. Le lecteur OTA affiche seulement les métadonnées d’un fichier local.":
+        "Detect the device over USB, run tests in USB library, then compare diagnostics. The OTA reader only displays metadata from a local file.",
+    "Avec un lecteur de carte, simule la copie avant toute écriture. Pour essayer sans carte, utilise deux dossiers de test vides et ajoute un fichier fictif au premier.":
+        "Using a card reader, preview the copy before writing. Without a card, try two empty test folders and put a sample file in the first one.",
+})

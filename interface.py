@@ -19,6 +19,12 @@ import bases
 import conseils
 import bibliotheque as lib
 import diagnostic_usb as usb
+import gallery
+import device_rp6
+import benchmark_ui
+import sync_ui
+import ota_info
+import shelf_ui
 
 def show(r, *, check_output=None):
     lang=i18n.system_language()
@@ -171,6 +177,7 @@ def show(r, *, check_output=None):
         book.add(f,text=tr(text))
         tabs.append((f,text))
         return f
+    home=tab("Accueil")
     pc=tab("Audit PC")
     advisor=tab("Conseils")
     refs=tab("Sources")
@@ -227,13 +234,18 @@ def show(r, *, check_output=None):
         originals[:]=data
         cards[:]=games
         simulated=demo
+        mode_caption.set(tr("Démo active • Charger mes jeux pour revenir à la bibliothèque réelle.") if demo else "")
         linked_key.set("")
         linked_name.set("")
         term.set("")
         refresh_cards()
         if jump: book.select(advisor)
         if demo: say("Démonstration avec titres fictivement présents. Relancer l’audit pour voir ses jeux.")
+    def require_current():
+        if report_path and dest()!=report_path.parent.resolve():
+            raise ValueError("Le dossier de résultats a changé. Recharge tes jeux ou relance l’audit.")
     def rebuild():
+        require_current()
         if report_path is None: raise ValueError("Commencer par un audit, une importation ou la démonstration.")
         args=(list(originals),dest(),opts(),simulated)
         run("Recalcul",lambda: make(*args),lambda result:setcards(result,True,args[-1]))
@@ -243,7 +255,16 @@ def show(r, *, check_output=None):
     def selected():
         if not cardview.selection(): raise ValueError("Choisir un titre dans le tableau Conseils.")
         return cards[int(cardview.selection()[0])]
+    def manage_card():
+        require_current()
+        if busy: return
+        if simulated: raise ValueError("Lancer d’abord un audit réel.")
+        game=selected()
+        if game.get("origin") not in {"USB","PC"} or game["kind"]:
+            raise ValueError("Choisir un jeu de base issu d’un audit PC ou USB.")
+        shelf_ui.edit(win,lang,dest(),game,lambda:say("Fiche enregistrée. Rouvre la galerie depuis Accueil."))
     def observe_card():
+        require_current()
         if simulated: raise ValueError("Lancer d’abord un audit réel.")
         if busy: return
         g=selected()
@@ -256,6 +277,7 @@ def show(r, *, check_output=None):
         book.select(test)
         say(tr("Choisir le paquet Android de ")+g["emu"]+tr(" et lancer ce jeu. Le rapport se rattache à la fiche sélectionnée."))
     def note_card():
+        require_current()
         if simulated: raise ValueError("Lancer d’abord un audit réel.")
         if busy: return
         g=selected()
@@ -301,6 +323,7 @@ def show(r, *, check_output=None):
     hint(advisor,"Audit PC ou bibliothèque USB pour commencer. Ouvre le rapport HTML pour les options détaillées et leurs sources. Les résultats restent à vérifier en jeu.")
     row=line(advisor)
     entry(row,term,"Filtre")
+    btn(row,"Favori et accès",manage_card)
     btn(row,"Noter un essai",note_card)
     btn(row,"Diagnostic lié",observe_card)
     btn(row,"Profil",lambda:preset(selected()["title"],selected()["console"],selected()["path"],selected()["gid"]))
@@ -594,12 +617,14 @@ def show(r, *, check_output=None):
         if filename and not messagebox.askyesno(tr("Copie sur la Retroid"),tr("Copier {file} vers RP6_Test et lancer dans {app} ? Fermer ensuite le jeu et retirer la copie.").format(file=filename.name,app=ident),default="no"): return
         def receive(receipt): work.put(("call",lambda: receipts.append((dev,receipt))))
         key=linked_key.get()
+        if key: require_current()
         if key and not messagebox.askyesno(tr("Diagnostic lié"),tr("Associer {game} au paquet {app} ? Vérifier l’édition du jeu.").format(game=linked_name.get(),app=ident),default="no"): return
         args=(ident,out,int(duration.get()),trial_name.get(),visual.get(),cancel.is_set,say,filename,receive,key)
         choices=opts()
         old=list(originals)
         def do():
-            dev.observe(*args)
+            sample=dev.observe(*args)
+            say(device_rp6.summary(sample,lang))
             if key and old and not cancel.is_set(): return make(old,out,choices)
         def on_result(value):
             if value: setcards(value,True)
@@ -617,6 +642,83 @@ def show(r, *, check_output=None):
     row=line(test)
     btn(row,"Démarrer le diagnostic",monitor,True)
     btn(row,"Retirer la dernière copie USB",remove)
+    def popup(title, text):
+        dialog=tk.Toplevel(win)
+        dialog.title(tr(title))
+        dialog.transient(win)
+        view=ScrolledText(dialog,width=75,height=19,wrap="word",font=("Segoe UI",10),padx=12,pady=12)
+        view.pack(fill="both",expand=True)
+        view.insert("end",text)
+        view.configure(state="disabled")
+        dialog.bind("<Escape>",lambda event:dialog.destroy())
+        return dialog
+
+    def inspect_device():
+        out,dev=dest(),device()
+        def scan():
+            info=device_rp6.inspect(dev,cancel.is_set)
+            return info,device_rp6.save(info,out,lang)
+        def done(data):
+            info,path=data
+            known=[app["paquet"] for app in info["emulators"]]
+            packages.configure(values=known)
+            if len(known)==1 and not pkg.get(): pkg.set(known[0])
+            say(str(path))
+            popup("Console et émulateurs",device_rp6.report(info,lang))
+        run("Détection",scan,done)
+
+    def inspect_update():
+        if busy: return
+        path=filedialog.askopenfilename(parent=win,filetypes=[("OTA","*.zip metadata *.txt")])
+        if not path: return
+        run("Lire une mise à jour",lambda:ota_info.describe(ota_info.inspect(path,lang),lang),
+            lambda text:popup("Lire une mise à jour",text))
+
+    def open_shelf(kids=False,example=False):
+        if busy: return
+        out,options=dest(),opts()
+        demo_mode=example or simulated
+        def generate():
+            data=atelier.example() if demo_mode else collection_rp6.load(r,out)
+            if kids:
+                games,_=conseils.advise(r,data,out,options[0],say,cancel.is_set,lang=lang)
+                bundle=None
+            else:
+                bundle=make(data,out,options,demo_mode)
+                games=bundle[1]
+            return bundle,gallery.export(out,games,kids=kids,demo=demo_mode,lang=lang,
+                                         report=bundle[2] if bundle else None,stop=cancel.is_set)
+        def done(result):
+            bundle,path=result
+            if bundle: setcards(bundle,False,demo_mode)
+            say(str(path))
+            openpath(path)
+        run("Mode enfant" if kids else "Galerie",generate,done)
+
+    def open_sync():
+        if not busy: sync_ui.show(win,lang)
+
+    def open_compare():
+        if not busy: benchmark_ui.show(win,lang,dest())
+
+    mode_caption=tk.StringVar()
+    ttk.Label(home,textvariable=mode_caption,foreground="#975000").pack(anchor="w")
+    hint(home,"Sans console, essaie la démo ou analyse tes jeux dans Audit PC. La galerie réunit les derniers inventaires PC et USB.")
+    row=line(home)
+    btn(row,"Galerie",open_shelf,True)
+    btn(row,"Mode enfant",lambda:open_shelf(True))
+    btn(row,"Essayer la démo",lambda:open_shelf(example=True))
+    btn(row,"Charger mes jeux",library)
+    hint(home,"Dans Conseils, sélectionne un jeu puis Favori et accès. Le mode enfant affiche les copies validées en jeu et autorisées par un parent. C’est une sélection hors ligne, sans verrouillage Android.")
+    row=line(home)
+    btn(row,"Console et émulateurs",inspect_device,True)
+    btn(row,"Comparer les réglages",open_compare)
+    btn(row,"Lire une mise à jour",inspect_update)
+    hint(home,"Détecte la console par USB, lance des essais dans Bibliothèque USB puis compare les diagnostics. Le lecteur OTA affiche seulement les métadonnées d’un fichier local.")
+    row=line(home)
+    btn(row,"Synchroniser la microSD",open_sync,True)
+    btn(row,"Autotest hors ligne",lambda:check_installation(False))
+    hint(home,"Avec un lecteur de carte, simule la copie avant toute écriture. Pour essayer sans carte, utilise deux dossiers de test vides et ajoute un fichier fictif au premier.")
     def close():
         if busy:
             cancel.set()
@@ -643,7 +745,8 @@ def show(r, *, check_output=None):
         filter_var.set(tr("Tous"))
         refresh()
         showcat()
-        if report_path is not None: rebuild()
+        mode_caption.set(tr("Démo active • Charger mes jeux pour revenir à la bibliothèque réelle.") if simulated else "")
+        if report_path is not None and dest()==report_path.parent.resolve(): rebuild()
     language.bind("<<ComboboxSelected>>",lambda event:safe(lambda:switch_lang(event))())
     win.protocol("WM_DELETE_WINDOW",close)
     if check_output is not None:
@@ -655,6 +758,8 @@ def show(r, *, check_output=None):
                 lang_choice.set(name)
                 switch_lang(None)
                 setcards(make(atelier.example(),check_output/code,opts(),True),True,True)
+                for kids in (False,True):
+                    gallery.export(check_output/code,cards,kids=kids,demo=True,lang=code,report=report_path)
                 win.update_idletasks()
                 if (len(cardview.get_children())!=8 or book.tab(advisor,"text")!=tr("Conseils")
                         or cardview.heading("État","text")!=tr("État") or lang!=code):

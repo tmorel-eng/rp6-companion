@@ -158,6 +158,8 @@ def observation(out,g,status,notes,override="",version=""):
     dest=out/"suivi"/(datetime.now().strftime("%Y%m%d-%H%M%S-%f")+"-"+uuid.uuid4().hex[:6]+".json")
     r.safe_output(out,dest)
     dest.parent.mkdir(parents=True,exist_ok=True)
+    import gallery
+    gallery.invalidate(out)
     with dest.open("x",encoding="utf-8") as file:
         json.dump(dict(game_key=g["game_key"],status=status,notes=notes[:900],version=version[:100],override=code),file,ensure_ascii=False)
 

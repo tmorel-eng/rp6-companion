@@ -8,7 +8,7 @@ from dataclasses import dataclass, asdict, field
 from pathlib import Path
 
 import nintendo as nt
-VERSION = "3.1-dev"
+VERSION = "3.2-dev"
 BASE = Path(sys.executable if getattr(sys,"frozen",False) else __file__).resolve().parent
 GIB = 1024**3
 TOOLS = {"chdman": ("chdman.exe","chdman"), "dolphin": ("DolphinTool.exe","dolphin-tool","DolphinTool"), "maxcso": ("maxcso.exe","maxcso")}
@@ -538,6 +538,9 @@ def main():
     from cli_language import CLI, command_args
     import atelier
     args=command_args(sys.argv[1:])
+    if args[0] in ("gallery", "sync-sd", "device", "compare", "ota"):
+        import companion_cli
+        return companion_cli.main(sys.modules[__name__],args[0],args[1:])
     if args[0]=="check":
         import rp6_check
         return rp6_check.cli(sys.modules[__name__],args[1:])
@@ -609,7 +612,7 @@ def _error_report(error=None):
     if len(sys.argv)>1:
         from cli_language import CLI, command_args
         args=command_args(sys.argv[1:])
-        cli=CLI(args,default="en" if args[0] in ("advice","usb","check") else "fr")
+        cli=CLI(args,default="en" if args[0] in ("advice","usb","check","gallery","sync-sd","device","compare","ota") else "fr")
         label=cli.choose(label,"Error —")
         message=cli.text(message)
     print(message if error is None else f"{label} {message}",file=sys.stderr)

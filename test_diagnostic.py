@@ -45,6 +45,11 @@ class Scenario(u.Device):
             return "versionName=1.5\n versionCode=51 minSdk=30\n secret=private_field"
         if args==("shell","getprop","ro.product.model"):
             return "Retroid Pocket 6"
+        if args[:2]==("shell","getprop"):
+            return {"ro.product.brand":"Retroid","ro.build.display.id":"RP6.1",
+                    "ro.build.version.release":"14","ro.build.version.security_patch":"2026-01-05"}.get(args[2],"")
+        if args[:3] in (("shell","dumpsys","SurfaceFlinger"),("shell","dumpsys","gfxinfo")):
+            return ""
         if args[:4]==("shell","dumpsys","activity","exit-info"):
             return next(self.history)
         if args==("shell","dumpsys","activity","activities"):
@@ -308,6 +313,7 @@ class USBTests(unittest.TestCase):
         self.assertFalse(u._process_memory(text+"\n"+text,RENDER,{731}))
         packages="Package [other]:\n versionName=4\nPackage [aenu.aps3e]:\n versionName=1.2 beta\n versionCode=45"
         self.assertEqual(u._app_version(packages,PKG),("1.2 beta",45))
+        self.assertEqual(u._app_version(packages.replace("1.2 beta","null"),PKG),(None,45))
         self.assertEqual(u._app_version(packages.replace("\n","\r\n"),PKG),("1.2 beta",45))
 
     def test_launch_warning_is_not_confirmed(self):

@@ -61,7 +61,34 @@ def offline(r):
             require(f'<html lang="{lang}"' in html and html.count('class="version"')==2,"HTML")
             require(len(json.loads(path.with_suffix(".json").read_bytes())["games"])==3,"JSON")
             require(path.with_suffix(".csv").stat().st_size>100,"CSV")
-    return {"wux_roundtrip":True,"sample_library":3,"languages":["en","fr"]}
+        import gallery
+        import benchmarks
+        import sync_sd
+        import device_rp6
+        import ota_info
+        class Sample:
+            def call(self,*args,**kw):
+                return {("get-state",):"device",("shell","getprop","ro.product.model"):"Retroid Pocket 6",
+                        ("shell","getprop","ro.build.display.id"):"sample",
+                        ("shell","dumpsys","package","org.ppsspp.ppsspp"):
+                            "Package [org.ppsspp.ppsspp]\n  versionName=1\n  versionCode=2"}.get(args,"")
+            def detect(self): return ["org.ppsspp.ppsspp"]
+        info=device_rp6.inspect(Sample())
+        require(info["rp6"] and info["firmware"]=="sample" and info["emulators"][0]["version"]=="1","Device")
+        ota=base/"metadata"
+        ota.write_text("pre-device=demo\npost-build-incremental=example",encoding="ascii")
+        require(ota_info.inspect(ota)["pre-device"]=="demo","OTA")
+        game=next(g for g in games if g["origin"]=="USB")
+        require(not gallery.entries(out,games,kids=True),"Unapproved library")
+        conseils.observation(out,game,"Validé à la main","synthetic",game["gid"],"fixture")
+        conseils.personalise(game,conseils.records(out)[game["game_key"]])
+        gallery.configure(out,game,favorite=True,approved=True)
+        require(len(gallery.entries(out,games,kids=True))==1,"Kids shelf")
+        check=benchmarks.compare(benchmarks.example())
+        require(check["demo"] and check["repeated"] and not check["gameplay_tested"],"A/B")
+        require(sync_sd.self_test(),"microSD")
+    return {"wux_roundtrip":True,"sample_library":3,"languages":["en","fr"],"usb_simulation":True,
+            "ota_metadata":True,"kids_filter":True,"ab_comparison":True,"sd_backup":True}
 
 
 def device_check(r,adb,folders,stop=lambda:False):
@@ -133,6 +160,8 @@ def run(r,out,lang="en",*,usb_requested=False,adb=None,folders="",stop=lambda:Fa
         local=offline(r)
         lines.append("PC • Scan, conversion, library and reports passed." if en else
                      "PC • Audit, conversion, bibliothèque et rapports réussis.")
+        lines.append("Simulated • Device, OTA metadata, A/B comparison, kids filter and SD backups passed." if en else
+                     "Simulation • Console, métadonnées OTA, comparatif A/B, filtre enfant et sauvegardes SD réussis.")
     except (OSError,ValueError,RuntimeError,KeyError,IndexError) as exc:
         local={"error":type(exc).__name__}
         lines.append("PC • Check failed. Verify free space and extract the whole project again." if en else

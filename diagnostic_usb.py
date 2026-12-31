@@ -10,11 +10,15 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import struct
+import shlex
 from statistics import median
+import struct
 import subprocess
 import time
 import uuid
+
+import device_rp6
+from identification import hashkey
 from lanceurs_usb import accepted
 from nintendo import check_stop, filehash
 
@@ -59,7 +63,10 @@ def _app_version(text,pkg):
         text=next((body for name,body in zip(blocks[1::2],blocks[2::2]) if name==pkg),"")
     ver=re.search(r"(?m)^\s*versionName=([^\r\n]{1,100})\r*$",text)
     code=number(r"^\s*versionCode=(\d{1,19})\b",text)
-    return (ver.group(1).strip() if ver else None),code
+    name=ver.group(1).strip() if ver else ""
+    if not name.isprintable() or name.casefold() in {"","null","none","unknown"}:
+        name=None
+    return name,code
 
 def _render_process(pkg):
     # Source : aenu1/aps3e, app/src/main/AndroidManifest.xml (EmulatorActivity).
@@ -172,6 +179,115 @@ def classify(samples,reasons,started,interrupted,static):
         findings.append("observation trop courte")
     return " · ".join(findings) if findings else "Aucun incident détecté pendant l'observation. Jeu à valider manuellement."
 
+def _surface(raw, pkg, activity):
+    """Select a single package/activity SurfaceView. Never forward a shell expression."""
+    matches = []
+    for line in raw.splitlines():
+        # E.g. SurfaceView[org.example/.GameActivity](BLAST)#84
+        if not re.fullmatch(r"SurfaceView[ A-Za-z0-9._/#():\[\]$@+-]{1,400}", line):
+            continue
+        component = re.search(r"[ \[(]([\w.]+)/([\w.$]+)", line)
+        if component and component[1] == pkg and component[2].split(".")[-1] == activity:
+            matches.append(line)
+    blast = [line for line in matches if "(BLAST)" in line]
+    candidates = blast or matches
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def _present_times(raw):
+    """SurfaceFlinger outputs a refresh period then triples in nanoseconds."""
+    lines = raw.splitlines()
+    if not lines or not re.fullmatch(r"[1-9][0-9]{0,9}", lines[0]):
+        return []
+    stamps = []
+    for line in lines[1:]:
+        cols = line.split()
+        if len(cols) != 3 or not all(re.fullmatch(r"-?\d{1,19}", x) for x in cols):
+            return []
+        value = int(cols[1])
+        if 0 < value < 2**63 - 1:
+            stamps.append(value)
+    return stamps
+
+
+def _gfx_times(raw, target, pid):
+    """Reject multi-window and unrelated profiles instead of combining them."""
+    headers = re.findall(r"Graphics info for pid (\d+) \[([^\]]+)\]", raw)
+    blocks = raw.split("---PROFILEDATA---")
+    if headers != [(str(pid), target)] or len(blocks) != 3:
+        return []
+    rows = blocks[1].strip().splitlines()
+    if not rows:
+        return []
+    keys = rows[0].strip(",").split(",")
+    if keys.count("Flags") != 1 or keys.count("FrameCompleted") != 1:
+        return []
+    flag, end = keys.index("Flags"), keys.index("FrameCompleted")
+    stamps = []
+    for row in rows[1:]:
+        fields = row.rstrip(",").split(",")
+        if len(fields) != len(keys) or not re.fullmatch(r"-?\d{1,19}", fields[end]):
+            return []
+        value = int(fields[end])
+        if fields[flag] == "0" and 0 < value < 2**63 - 1:
+            stamps.append(value)
+    return stamps
+
+
+class _Cadence:
+    """Compare consecutive foreground snapshots. Keep only sampled time differences."""
+    def __init__(self):
+        self.previous = None
+        self.intervals = {"SurfaceFlinger": [], "gfxinfo": []}
+
+    def poll(self, dev, pkg, activity, target, pids):
+        previous, self.previous = self.previous, None
+        if not activity or len(pids) != 1:
+            return
+        pid = next(iter(pids))
+
+        def dump(*args):
+            return dev.call("shell", "dumpsys", *args, optional=True, timeout=3)
+
+        layer = _surface(dump("SurfaceFlinger", "--list"), pkg, activity)
+        times = _present_times(dump("SurfaceFlinger", "--latency", shlex.quote(layer))) if layer else []
+        if times:
+            source = "SurfaceFlinger"
+        else:
+            layer = None
+            source = "gfxinfo"
+            times = _gfx_times(dump("gfxinfo", str(pid), "framestats"), target, pid)
+        if not times or len(times) > 1024 or times != sorted(times):
+            return
+        key = source, target, pid, activity, layer
+        self.previous = (key, times[-1])
+        if not previous or previous[0] != key:
+            return
+        if times[-1] <= previous[1]:
+            self.previous = previous
+            return
+        # The ring may have wrapped. Never bridge the gap to the old snapshot.
+        fresh = sorted({t for t in times if t > previous[1]})
+        if len(fresh) < 11:
+            return
+        span = fresh[-1] - fresh[0]
+        if span < 250_000_000 or span > 20_000_000_000 or (len(fresh) - 1) * 1e9 / span > 500:
+            return
+        self.intervals[source].extend(b - a for a, b in zip(fresh, fresh[1:]))
+
+    def metrics(self):
+        for source, values in self.intervals.items():
+            if values:
+                count = len(values)
+                seconds = sum(values) / 1e9
+                p95 = sorted(values)[(95 * count - 1) // 100] / 1e6
+                return dict(cadence_source=source, cadence_intervalles=count,
+                            cadence_duree_s=round(seconds, 3), cadence_ips=round(count / seconds, 2),
+                            cadence_p95_ms=round(p95, 2))
+        return dict(cadence_source=None, cadence_ips=None, cadence_p95_ms=None,
+                    cadence_intervalles=0, cadence_duree_s=0)
+
+
 class Device:
     def __init__(self,adb,*,serial=None):
         if not adb: raise ValueError("ADB introuvable. Indiquer adb.exe dans Utilitaires.")
@@ -280,8 +396,9 @@ class Device:
         info=self.call("shell","dumpsys","package",pkg,optional=True)
         version,version_code=_app_version(info,pkg)
         render=_render_process(pkg)
-        model=self.call("shell","getprop","ro.product.model",optional=True)
-        if not re.fullmatch(r"[\w .()+/-]{1,96}",model): model=None
+        metadata=device_rp6.identity(self,stop)
+        device_key=hashkey("bench",self._selector[1]) if self._selector[0]=="-s" else ""
+        cadence=_Cadence()
         def history():
             return self.call("shell","dumpsys","activity","exit-info",pkg,optional=True)
         def clock():
@@ -405,6 +522,10 @@ class Device:
                                processus_rendu_vu=bool(render_pids) if render else None)
                     if visible is False:
                         was_hidden=True
+                    if visible and (not (render or activity_goal) or in_game) and not stop():
+                        cadence.poll(self,pkg,activity,target,pids)
+                    else:
+                        cadence.previous=None
                     scan=screen and visible and (not (render or activity_goal) or in_game) and not stop()
                     if scan:
                         scan=window_focus()==(True,activity) and not stop()
@@ -492,7 +613,10 @@ class Device:
                     pss_premier_plan_mediane_mio=round(median(active_pss),1) if active_pss else None,
                     pss_premier_plan_echantillons=len(active_pss),
                     ram_disponible_premier_plan_min_mio=min(active_ram,default=None),
-                    modele_android=model,ram_totale_mio=total,jeu_valide=False,
+                    **metadata,ram_totale_mio=total,jeu_valide=False,
+                    run_id=uuid.uuid4().hex,device_key=device_key,analyse_images=bool(screen),
+                    duree_demandee_s=seconds,demo=False,
+                    **(_Cadence() if unchanged else cadence).metrics(),
                     rendu_observe=entered if render or activity_goal else None,
                     retour_menu_possible=menu_after_render if render or activity_goal else None,
                     processus_rendu_observe=seen_renderer if render else None,
@@ -504,6 +628,9 @@ class Device:
                     images_analysees=sum(s["noir"] is not None for s in samples),mesures=samples,
                     a_verifier=["bon jeu chargé","menus","son","commandes","partie","sauvegarde et rechargement"])
         path=out/("diagnostic-"+time.strftime("%Y%m%d-%H%M%S")+"-"+uuid.uuid4().hex[:6]+".json")
+        if game_key:
+            import gallery
+            gallery.invalidate(out)
         with path.open("x",encoding="utf-8") as f: json.dump(result,f,ensure_ascii=False,indent=2)
         say(status+"  ·  "+str(path))
         if error: say(error)

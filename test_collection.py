@@ -133,12 +133,12 @@ class CollectionTests(unittest.TestCase):
         samples=[dict(visible=True,rendu_visible=True,s=offset) for offset in (0,4,8)]
         record=dict(etat_observation="observe",paquet=PSP,lancement_accepte=True,deja_au_premier_plan=False,
                     interrompu=False,codes_sortie_android=[],rendu_observe=True,retour_menu_possible=False,
-                    mesures=samples,
+                    mesures=samples,firmware="RP6.1",
                     premier_plan_observe=True,historique_accessible=True,duree_observee_s=60,version="1",version_code=1)
         def skip(**replace):
-            return series._already([(1,"usb",dict(record,**replace))],self.device,PSP,{PSP:("1",1)},60,False)
+            return series._already([(1,"usb",dict(record,**replace))],self.device,PSP,{PSP:("1",1),"firmware":"RP6.1"},60,False)
         self.assertTrue(skip())
-        for changed in [dict(version_code=4),dict(version="2"),dict(rendu_observe=False),
+        for changed in [dict(firmware=None),dict(firmware="RP6.2"),dict(version_code=4),dict(version="2"),dict(rendu_observe=False),
                 dict(duree_observee_s=59),dict(retour_menu_possible=True),dict(historique_accessible=False),
                 dict(mesures=[]),dict(mesures=samples[:2]),dict(mesures=[dict(row,s=row["s"]+4) for row in samples])]:
             self.assertFalse(skip(**changed))
