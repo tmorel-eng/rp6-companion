@@ -1,5 +1,15 @@
 # RP6 Companion
 
+## Companion Kiosk Edition · 0.1 preview
+
+[Configuration en français / English setup](kiosk/README.md) · [Windows](KIOSK-WINDOWS.md) · [Build a signed APK](kiosk/BUILD.md) · [RP6 acceptance checklist](kiosk/HARDWARE.md)
+
+This branch builds a separate, optional Android home screen for a parent-selected library. Map a verified image on the PC, link it on Android, then qualify the exact edition through Argosy. The first run belongs to an adult. Keep the original Retroid launcher available. The PIN only covers Companion settings.
+
+The supplied seven-emulator baseline was commit `72a070b6640cb6ec126eda3fec37f90b39828922`. Its Git tree `7ff6a134e2bf1ede8fe5bc92ef5680515ec0b0c4` is preserved in [the imported baseline](https://github.com/tmorel-eng/rp6-companion/commit/df99b13ac6982d5012c4a08bf403494cb81956cb). The older downloads below predate Kiosk.
+
+## Original Companion
+
 Prepare a game library for the **Retroid Pocket 6 with 8 GB of RAM**. Review settings for each game, compare an original with a smaller copy, and investigate launch problems over USB. You choose whether to transfer a private list of matched IDs to Android. Test history stays on your computer.
 
 **[Download the bilingual 3.5 sources](https://github.com/tmorel-eng/rp6-companion/archive/refs/heads/develop/3.5.zip)** · [English guide](https://github.com/tmorel-eng/rp6-companion/blob/develop/3.5/GUIDE.md) · [Guide en français](https://github.com/tmorel-eng/rp6-companion/blob/develop/3.5/LISEZ-MOI.md) · [Development and testing](https://github.com/tmorel-eng/rp6-companion/pulls)
@@ -20,7 +30,7 @@ In this branch, **PC scan → Verify all my games** checks the filtered library 
 - **[Pocket guide for Android](android/README.md).** Use the standalone HTML from **Home → Pocket guide** or the Android test APK from the [build artifacts](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml). Browse 94 game and platform combinations, 214 edition IDs and 12 platform guides in French or English. After a scan, transfer the optional private `rp6-games.json` to filter by your catalog matches. The APK can open supported emulator apps.
 - **[Dolphin by game](SOURCES-PROFILES.md).** Prepare a batch of GameCube and Wii profiles from unique, confirmed local IDs. The preview skips conflicting rows and keeps the original files untouched.
 - **Existing exported settings.** Review [PPSSPP](SOURCES-PPSSPP.md) global and per-game copies, [Azahar](SOURCES-AZAHAR.md) 2127.1.1 global copies and [Cemu profiles for eight editions](SOURCES-SWITCH-WIIU.md). Switch recommendations remain manual. Azahar RF is unverified.
-- **Source experiments.** Test guarded defaults for [Dolphin](experiments/dolphin), [PPSSPP](experiments/ppsspp) and [Azahar](experiments/azahar). These are developer experiments. The only Android app built here is Companion.
+- **Source experiments.** Test guarded defaults for [Dolphin](experiments/dolphin), [PPSSPP](experiments/ppsspp) and [Azahar](experiments/azahar). These are developer experiments. Companion and Kiosk have separate Android packages.
 
 ## Android 13 and 17
 

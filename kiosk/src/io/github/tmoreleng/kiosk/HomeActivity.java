@@ -95,7 +95,7 @@ public final class HomeActivity extends Activity {
             return true;
         }
         if (key == KeyEvent.KEYCODE_BUTTON_A || key == KeyEvent.KEYCODE_BUTTON_X) {
-            View v = getCurrentFocus();
+            View v = getWindow().getDecorView().findFocus();
             if (v != null && v.isClickable() && !(v instanceof EditText)) {
                 if (event.getAction() == KeyEvent.ACTION_UP && v.isEnabled()) v.performClick();
                 return true;
@@ -110,11 +110,17 @@ public final class HomeActivity extends Activity {
             if (Math.max(Math.abs(x), Math.abs(y)) < 0.45f) lastMove = 0;
             else if (e.getEventTime() - lastMove > 210) {
                 lastMove = e.getEventTime();
-                int key = Math.abs(x) > Math.abs(y)
-                        ? (x > 0 ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT)
-                        : (y > 0 ? KeyEvent.KEYCODE_DPAD_DOWN : KeyEvent.KEYCODE_DPAD_UP);
-                dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, key));
-                dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, key));
+                int direction = Math.abs(x) > Math.abs(y)
+                        ? (x > 0 ? View.FOCUS_RIGHT : View.FOCUS_LEFT)
+                        : (y > 0 ? View.FOCUS_DOWN : View.FOCUS_UP);
+                View root = getWindow().getDecorView();
+                View from = root.findFocus();
+                View next = from == null ? root.focusSearch(View.FOCUS_FORWARD) : from.focusSearch(direction);
+                if (next == null && from == null) {
+                    ArrayList<View> choices = root.getFocusables(View.FOCUS_FORWARD);
+                    if (!choices.isEmpty()) next = choices.get(0);
+                }
+                if (next != null) next.requestFocusFromTouch();
             }
             return true;
         }
@@ -244,7 +250,7 @@ public final class HomeActivity extends Activity {
             prefs.edit().putBoolean("fr", fr).apply();
             home();
         });
-        TextView gate = button(bar, prefs.contains("pin") ? t("Parents", "Parents")
+        TextView gate = button(bar, prefs.contains("pin") ? "Parents"
                 : t("Set up PIN", "Créer le code"), 0, () -> enterPin(null));
         if (lib.catalog == null || !prefs.contains("pin")) {
             empty();
@@ -413,6 +419,8 @@ public final class HomeActivity extends Activity {
                     "Exporte le catalogue Kiosk sur PC. Importe-le ici, associe le fichier local et teste chaque édition."));
         } else {
             heading(lib.catalog.server + "   /   " + lib.catalog.games.size() + t(" editions", " éditions"));
+            option(t("Changed server or account? Hide all", "Changement de serveur ou de compte ? Tout masquer"),
+                    this::hideAll);
             note(t("Select an edition to link, test, approve or hide it.", "Choisis une édition à associer, tester, autoriser ou masquer."));
             for (Game g : lib.catalog.games) {
                 String badge = lib.allowed(g) ? "●  " : "○  ";
@@ -422,6 +430,17 @@ public final class HomeActivity extends Activity {
         }
         note(t("The PIN protects Companion only. Android and other apps may still be accessible.",
                 "Le code protège Companion. Android et les menus des autres applications restent accessibles."));
+    }
+
+    private void hideAll() {
+        if (!unlocked) { home(); return; }
+        screen(t("Hide all games", "Masquer tous les jeux"), this::parents);
+        note(t("All trials and child approvals will be cleared. The local files, covers and saves will stay in place.",
+                "Les essais et autorisations seront annulés. Les fichiers, jaquettes et sauvegardes seront conservés."));
+        option(t("Confirm and hide all", "Confirmer et tout masquer"), () -> {
+            for (Game g : lib.catalog.games) lib.revoke(g);
+            parents();
+        });
     }
 
     private void settings() {
