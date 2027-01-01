@@ -8,7 +8,7 @@ mkdir -p "$ANDROID_AVD_HOME"
 image='system-images;android-33;google_apis;x86_64'
 test -c /dev/kvm
 if [[ ! -w /dev/kvm ]]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
-sdkmanager "$image" "emulator" >/dev/null
+sdkmanager "$image" "emulator" > "$RUNNER_TEMP/sdk.log" || { tail -c 1000 "$RUNNER_TEMP/sdk.log"; exit 1; }
 echo no | avdmanager create avd --name test33 --package "$image" --device pixel_4
 "$sdk/emulator/emulator" -avd test33 -port 5556 -no-snapshot -no-boot-anim -no-window -no-audio -gpu swiftshader_indirect -camera-back none > "$RUNNER_TEMP/avd.log" 2>&1 &
 pid=$!
@@ -31,7 +31,7 @@ dump_ui(){
 wait_ui(){
   for n in {1..10}; do
     sleep 2
-    dump_ui
+    if ! dump_ui; then continue; fi
     if grep -Fq "$1" "$RUNNER_TEMP/screen.xml"; then echo "Found $1"; return; fi
   done
   head -c 9000 "$RUNNER_TEMP/screen.xml"
@@ -49,9 +49,16 @@ PY
   avd shell input tap "$x" "$y"
 }
 wait_ui 'Game settings'
+avd exec-out screencap -p > "$RUNNER_TEMP/preview-en.png"
 tap FR
 wait_ui 'Réglages de jeu'
+avd exec-out screencap -p > "$RUNNER_TEMP/preview-fr.png"
 tap 'Mes applis'
 wait_ui 'Aucun lanceur reconnu'
 avd shell input keyevent 4
 wait_ui 'Réglages de jeu'
+avd shell settings put system accelerometer_rotation 0
+avd shell settings put system user_rotation 1
+sleep 3
+avd exec-out screencap -p > "$RUNNER_TEMP/preview-landscape.png"
+zip -q -j RP6-Android-UI.zip "$RUNNER_TEMP"/preview-*.png
