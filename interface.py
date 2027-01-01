@@ -436,13 +436,20 @@ def show(r, *, check_output=None):
         prior=list(scanned)
         def process():
             rows=r.execute(root,out,selection,paths,cancel.is_set,say)
-            new=atelier.export_after(r,out,prior,rows,say)
-            return rows,None if cancel.is_set() else make(collection_rp6.save(r,out,"PC",new),out,options)
+            new=atelier.export_after(r,out,prior,rows,say,cancel.is_set)
+            saved=collection_rp6.save(r,out,"PC",new)
+            # When cancelled, invalidate stale cards without starting a new report.
+            try: bundle=None if cancel.is_set() else make(saved,out,options)
+            except InterruptedError: bundle=None
+            return rows,saved,bundle
         def done(result):
-            rows,bundle=result
+            rows,saved,bundle=result
+            scanned[:]=saved
             if bundle:
-                scanned[:]=bundle[0]
                 setcards(bundle)
+            elif rows:
+                setcards((saved,[],None))
+                return
             targets=[x[1] for x in rows if x[2]=="converti"]
             if len(targets)==1:
                 usbfile.set(str(out/"convertis"/targets[0]))

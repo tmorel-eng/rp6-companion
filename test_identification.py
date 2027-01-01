@@ -1,4 +1,5 @@
 """Métadonnées minimales fabriquées. Aucun jeu ni fichier utilisateur requis."""
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -23,6 +24,24 @@ def header(serial=b"GMAP01", rev=3, wii=False):
 
 def ticket(gid):
     return gid + "0000000000000000.tik"
+
+
+def legacy_receipt(out, path, game):
+    """Reproduce pre-v2 identity metadata for a file outside convertis."""
+    data = {k: game[k] for k in ("system", "gid", "revision", "title", "path", "game_key", "identity")}
+    data["output_sha256"] = r.sha([path])
+    trace = out/"correspondances"/(ids.receipt_id(path)+".json")
+    trace.parent.mkdir(parents=True, exist_ok=True)
+    trace.write_text(json.dumps(data), encoding="utf-8")
+    return trace
+
+
+def managed_receipt(out, path, root, entry):
+    """Provide the converter's two checksums for synthetic inventory fixtures."""
+    def stop(): return False
+    source = r.source_digest(root, entry.path, entry.method, entry.titles, stop)
+    ids.record_verified(out, path, root, entry, "fixture", source, r.sha([path]), stop)
+    return ids.receipt(out, path)
 
 
 class IdentificationTests(unittest.TestCase):
@@ -92,7 +111,7 @@ class IdentificationTests(unittest.TestCase):
         self.assertIsNone(conflict["revision"])
         source = self.game("ps2","Jeu [SLES-12345].iso",b"test")
         dest = self.file("Copie [SLES-12346].chd",b"test")
-        ids.remember(self.out,dest,source)
+        legacy_receipt(self.out,dest,source)
         converted = ids.game("?",dest.name,self.root,out=self.out)
         self.assertEqual((converted["system"], converted["kind"]),("ps2","conflit"))
         self.assertFalse(converted["gid"])
@@ -139,19 +158,55 @@ class IdentificationTests(unittest.TestCase):
     def test_trace_and_invalidation(self):
         original = self.game("ps2", "Démo.iso", volume(b"SYSTEM.CNF",b"BOOT2=cdrom0:\\SLES_123.45;1"))
         dest = self.file("Démo.chd",b"conteneur de test")
-        ids.remember(self.out,dest,original)
+        trace = legacy_receipt(self.out,dest,original)
+        previous = trace.read_bytes()
         item = ids.game("ps2",dest.name,self.root,out=self.out)
         self.assertEqual(item["gid"],"SLES-12345")
         self.assertEqual(item["source_game_key"],original["game_key"])
         self.assertEqual(item["identity"], "Correspondance de conversion")
         self.assertFalse(ids.game("ps1",dest.name,self.root,out=self.out)["gid"])
-        with self.assertRaises(FileExistsError):
-            ids.remember(self.out,dest,original)
+        self.assertEqual(trace.read_bytes(), previous)
         dest.write_bytes(b"remplacement")
         self.assertFalse(ids.receipt(self.out,dest))
         replacement = ids.game("ps2",dest.name,self.root,out=self.out)
         self.assertFalse(replacement["gid"])
         self.assertNotEqual(item["game_key"], replacement["game_key"])
+
+    def test_previous_copy_checks_content_even_with_unchanged_size_and_time(self):
+        import os
+        source = self.game("ps2", "Demo [SLES-12345].iso", b"original")
+        src = self.root/source["path"]
+        dest = self.out/"convertis"/"Demo [SLES-12345].chd"
+        dest.parent.mkdir(parents=True)
+        dest.write_bytes(b"fixture")
+        entry = r.Entry(src.name, "ps2", src.stat().st_size, "auto", "ps2dvd", target=dest.name)
+        record = managed_receipt(self.out,dest,self.root,entry)
+        key = ids.receipt_id(dest)
+        trace = ids._record(self.out,dest)
+        self.assertEqual(record["source_sha256"], r.sha([src]))
+        self.assertEqual(record["output_sha256"], r.sha([dest]))
+        with patch.object(ids.nt,"filehash",wraps=ids.nt.filehash) as digest:
+            self.assertEqual(ids.previous_copy(source,self.out)["source_game_key"],source["game_key"])
+            self.assertCountEqual([c.args[0] for c in digest.call_args_list], [src,dest])
+        with self.assertRaises(InterruptedError):
+            ids.previous_copy(source,self.out,stop=lambda:True)
+        for path in (src,dest):
+            with self.subTest(path=path):
+                stamp, original = path.stat(), path.read_bytes()
+                path.write_bytes(original.swapcase())
+                os.utime(path,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
+                self.assertEqual(key,ids.receipt_id(dest))
+                self.assertIsNone(ids.previous_copy(source,self.out))
+                self.assertNotIn("source_game_key",ids.game("ps2",dest.name,dest.parent,out=self.out))
+                self.assertEqual(path.read_bytes(),original.swapcase())
+                path.write_bytes(original)
+                os.utime(path,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
+                self.assertIsNotNone(ids.previous_copy(source,self.out))
+        for field in ("source_sha256", "output_sha256"):
+            incomplete = dict(record)
+            incomplete.pop(field)
+            trace.write_text(json.dumps(incomplete),encoding="utf-8")
+            self.assertIsNone(ids.previous_copy(source,self.out))
 
     def test_trace_invalid_json_or_serial(self):
         dest = self.file("Démo.chd", b"test")
@@ -164,7 +219,7 @@ class IdentificationTests(unittest.TestCase):
     def test_trace_not_authoritative_over_metadata(self):
         source = self.game("gc", "A.iso",header())
         dest = self.file("B.rvz", b"RVZ\1".ljust(0x58,b"\0")+header(b"GMAP02",4))
-        ids.remember(self.out,dest,source)
+        legacy_receipt(self.out,dest,source)
         self.assertEqual(ids.game("gc",dest.name,self.root,out=self.out)["gid"], "GMAP02")
         self.assertNotIn("source_game_key",ids.game("gc",dest.name,self.root,out=self.out))
 
@@ -172,17 +227,15 @@ class IdentificationTests(unittest.TestCase):
         src=self.game("gc","jeu.iso",header(rev=0))
         for revision in (0,1):
             dest=self.file(f"jeu-{revision}.rvz", b"RVZ\1".ljust(0x58,b"\0")+header(rev=revision))
-            ids.remember(self.out,dest,src)
+            legacy_receipt(self.out,dest,src)
             copy=ids.game("gc",dest.name,self.root,out=self.out)
             self.assertEqual(copy["identity"],"Métadonnées")
             self.assertEqual(copy.get("source_game_key"),None if revision else src["game_key"])
 
     def test_comparison_rejects_malformed_receipt(self):
-        import json
         src=self.game("gc","jeu.iso",header(rev=1))
         dest=self.file("jeu.rvz", b"RVZ\1".ljust(0x58,b"\0")+header(rev=1))
-        ids.remember(self.out,dest,src)
-        p=self.out/"correspondances"/(ids.receipt_id(dest)+".json")
+        p=legacy_receipt(self.out,dest,src)
         metadata=json.loads(p.read_bytes())
         for patch in ({"game_key":"invalide"},{"game_key":[]},{"revision":True},{"system":"wii"}):
             p.write_text(json.dumps({**metadata,**patch}),encoding="utf-8")

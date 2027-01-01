@@ -86,7 +86,7 @@ Pour comparer des réglages sur une même version du firmware, suivez ces étape
 
 ## Synchronisation de la microSD
 
-Utilisez **Accueil → Synchroniser la microSD** avec un lecteur de carte, hors MTP et ADB. Sélectionnez deux dossiers distincts dédiés aux jeux. Fermez les autres applications qui y écrivent. Les fichiers cachés et annexes sont inclus. **Simuler** lit les fichiers sans les modifier. La vérification complète de plusieurs centaines de Go peut prendre du temps.
+Utilisez **Accueil → Synchroniser la microSD** avec un lecteur de carte, hors MTP et ADB. Sélectionnez deux dossiers distincts dédiés aux jeux. Fermez les autres applications qui y écrivent. Pour les conversions, sélectionnez `convertis` ou l’un de ses sous-dossiers. Le dossier parent inclurait les rapports privés et les reçus. Les fichiers cachés et annexes sont inclus. L’outil ignore les fichiers de travail temporaires et les téléchargements partiels reconnus (`.part`, `.crdownload`, `.!qB`). Gardez les téléchargements en cours à part, certains portent déjà leur nom définitif. Un reçu absent ou non concordant sous `convertis` bloque le transfert. Revérifiez la conversion avec ses sources avant de réessayer. **Simuler** lit les fichiers sans les modifier. La vérification complète de plusieurs centaines de Go peut prendre du temps.
 
 Les fichiers identiques ou présents uniquement sur la carte sont conservés. Par défaut, les conflits sont ignorés. Pour les remplacer, sélectionnez un troisième dossier distinct, de préférence sur un autre disque. Gardez de la marge pour le système de fichiers. FAT32 limite chaque fichier à moins de 4 Gio. Après **Appliquer**, le programme revérifie le plan et les sauvegardes SHA-256 des originaux dans un nouveau sous-dossier RP6 avant les remplacements.
 
@@ -183,15 +183,19 @@ Chaque conversion vérifie son outil avant d’écrire le résultat. Utiliser ch
 
 Pour la Wii U, vérifier les associations entre jeu, mises à jour et DLC avec les dossiers `code`, `content` et `meta`. PS3, Switch, Switch 2, Vita et Xbox restent dans leur format d’origine.
 
-Commencer par **Convertir la ligne**. Prévoir jusqu’à deux fois la taille du jeu plus 512 Mio libres. La restauration de contrôle compare les données selon le format, par disque, piste ou fichier. Seules les sorties vérifiées et plus petites sont publiées dans `convertis`. Une sortie existante est laissée en place sans nouvelle vérification. Examiner `conversion-*.csv`, tester la copie sur la Retroid puis, si concluant, utiliser **Convertir le lot filtré**.
+Commencer par **Convertir la ligne**. Prévoir jusqu’à deux fois la taille du jeu plus 512 Mio libres. La restauration de contrôle compare les données selon le format, par disque, piste ou fichier. Seules les sorties vérifiées et plus petites sont publiées dans `convertis`. Une sortie existante est revérifiée, y compris dans un lot limité. Un écart bloque sa réutilisation et préserve les deux fichiers. Pour le WUA, une archive temporaire reconstruite doit être identique octet par octet. Un autre encodage valide peut donc être refusé. Examiner `conversion-*.csv`, tester la copie sur la Retroid puis, si concluant, utiliser **Convertir le lot filtré**.
 
 ## Comparer une copie à l’original
 
 Dans le rapport HTML, ouvrir **Voir la copie convertie** ou **Voir l’original**. Le lien indique le format et l’état du fichier de destination. Quand un filtre masque la fiche demandée, il est réinitialisé. Essayer les deux versions sur la même scène, avec les mêmes réglages. Noter le résultat de chaque essai séparément. La réussite de la conversion ne valide pas le jeu.
 
-Après un nouvel audit PC, le rapport recherche aussi la copie dans le sous-dossier `convertis` des mêmes résultats. Il faut une trace locale de conversion, des identifiants concordants et la même révision. Deux jeux portant le même nom ne sont jamais associés sur ce seul indice. L’import d’un inventaire et la lecture USB ne cherchent aucun fichier sur le PC.
+Chaque résultat contrôlé reçoit immédiatement un reçu dans `correspondances`. Ce fichier privé enregistre la méthode, la version de l’outil et les SHA-256 des données sources et de la sortie exacte. Garder les originaux accessibles. L’audit, la préparation de la microSD, la copie et le diagnostic USB revérifient ces empreintes pour les fichiers de `convertis`, y compris dans ses sous-dossiers. Le contrôle inclut les pistes du CD et les composants Wii U. Hors de ce dossier, l’origine des fichiers doit être contrôlée séparément.
 
-Ces liens servent à naviguer. La recherche utilise le chemin, la taille et la date de modification des fichiers suivis. Elle ne relit pas toutes les pistes d’un CD ou tous les fichiers d’un dossier Wii U. Après une modification de ces données, refaire la conversion dans un nouveau dossier de résultats.
+Une nouvelle vérification suspend l’autorisation précédente. Si l’empreinte de sortie connue diffère, aucun convertisseur ne démarre. Les anciens reçus exigent une vérification complète. Après un changement des sources, utiliser un nouveau dossier de résultats.
+
+Un dépassement de délai indique une **vérification interrompue**. Relancer le contrôle complet avant le transfert. Le délai de vérification et d’extraction CHD dépend de la taille. Pour un essai technique, `RP6_CONVERTER_TIMEOUT_SECONDS` fixe le délai de chaque commande de conversion en secondes. Le contrôle de version dispose de dix secondes distinctes.
+
+Ces liens servent à naviguer. Deux titres de même nom ne suffisent pas à établir une correspondance. Les rapports déjà ouverts sont des instantanés. Relancer l’audit après une modification. L’import d’un inventaire et la lecture USB ne cherchent aucun fichier sur le PC.
 
 ## Tester plusieurs jeux par USB
 

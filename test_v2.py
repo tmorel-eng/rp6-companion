@@ -97,6 +97,23 @@ class Cases(unittest.TestCase):
         for log in self.out.glob("conversion-*.log"):
             print(log.read_text(encoding="utf-8", errors="replace"))
         print(row[4], "WUA SHA-256", r.sha([self.out / "convertis" / row[1]]))
+        target=self.out/"convertis"/row[1]
+        again,=self.runjobs(zarchive=os.environ["ZARCHIVE_TEST"])
+        self.assertEqual(again[2],"existe",again)
+        self.assertEqual(r.transfer_digest(target),r.sha([target]))
+        bonus=self.root/"Bonus"/"content"/"Test.bin"
+        stamp=bonus.stat()
+        original=bonus.read_bytes()
+        bonus.write_bytes(original[:-1]+b"!")
+        os.utime(bonus,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
+        with self.assertRaises(ValueError): r.transfer_digest(target)
+        bonus.write_bytes(original)
+        target.write_bytes(b"invalid")
+        bad,=self.runjobs(zarchive=os.environ["ZARCHIVE_TEST"])
+        self.assertEqual(bad[2],"erreur",bad)
+        self.assertEqual(target.read_bytes(),b"invalid")
+        self.assertFalse(list(self.out.rglob(".rp6-work-*")))
+
     def test_wux(self):
         src=self.file("WiiU/Game.wud",wud())
         row,=self.runjobs()
@@ -107,6 +124,7 @@ class Cases(unittest.TestCase):
         self.assertEqual(self.runjobs()[0][2],"existe")
         packed.write_bytes(packed.read_bytes()[:-5])
         with self.assertRaises(ValueError): nt.verify_wux(packed,len(wud()),lambda:False)
+        self.assertEqual(self.runjobs()[0][2],"erreur")
     @unittest.skipUnless(os.getenv("WUX_READER"),"Lecteur de contrôle externe absent")
     def test_reference_wux(self):
         src=self.file("WiiU/Game.wud",wud())

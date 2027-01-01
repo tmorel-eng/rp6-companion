@@ -59,32 +59,23 @@ def example():
     copy["notes"].append("Exemple fictif d’une conversion. Aucun lancement n’a été testé.")
     return games
 
-def export_after(r,out,raw,results,say=print):
+def export_after(r,out,raw,results,say=print,stop=lambda:False):
     """Transmet l’identité connue aux conversions réalisées par ce programme."""
+    bypath={g["path"]:g for g in raw if not g.get("converted_from")}
     result=list(raw)
-    bypath={g["path"]:g for g in raw}
-    history=conseils.records(out)
     for path,target,status,*_ in results:
-        if status!="converti": continue
         original=bypath.get(str(path).replace("\\","/"))
         if not original: continue
-        original=dict(original)
-        conseils.personalise(original,history.get(original["game_key"],[]))
-        full=out/"convertis"/target
-        recorded=False
-        # A local receipt can rediscover even an unidentified copy. An ID is
-        # still required before creating a comparison link or a title profile.
-        if not original["kind"]:
-            try:
-                ids.remember(out,full,original)
-                recorded=True
-            except (OSError,ValueError) as err: say("Fiche de correspondance ignorée — "+str(err))
-        output=ids.game(original["system"],target,out/"convertis",out=out if recorded else None)
-        if output.get("source_game_key")!=original["game_key"]:
-            output.pop("source_game_key",None)
-        output["notes"].append("Copie contrôlée de "+original["path"]+". Validation en jeu distincte de celle de l’original.")
-        result.append(output)
+        key=original["game_key"]
+        # Drop a previously linked card on refusal, including unidentified games.
+        result=[g for g in result if g.get("converted_from")!=key]
+        if status not in {"converti","existe"} or stop(): continue
+        try: copy=ids.previous_copy(dict(original,proposed=target),out,stop=stop)
+        except InterruptedError: continue
+        if copy:
+            result.append(copy)
     return result
+
 
 def cli(r,argv,default_lang="fr"):
     """Build local recommendations using either language's command aliases."""

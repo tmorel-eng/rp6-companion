@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -186,7 +187,12 @@ def collect_wii(root, files, stop, warnings):
                 reasons[other] = "Associé à " + str(dest)
     return members, plans, reasons
 
+def manifest_digest(parts):
+    return hashlib.sha256(json.dumps(parts,sort_keys=True,ensure_ascii=True).encode()).hexdigest()
+
+
 def manifest(root, mapping, stop, stage=None):
+    from retroid_audit import temporary_name
     result = {}
     for location, label in mapping.items():
         folder = checked(root/location, root, True)
@@ -201,6 +207,8 @@ def manifest(root, mapping, stop, stage=None):
             if stage is not None:
                 (stage/key).mkdir(parents=True, exist_ok=False)
             for path, is_dir, size in entries_under(folder/sub, stop):
+                if temporary_name(path.name):
+                    raise ValueError("Fichier temporaire ou chemin non sûr.")
                 name = label + "/" + path.relative_to(folder).as_posix()
                 dest = stage/name if stage is not None else None
                 if is_dir:
@@ -218,7 +226,7 @@ def make_wua(root, mapping, source_bytes, work, result, tool, call, stop):
     if sum(value[0] for value in original.values() if value) != source_bytes:
         raise ValueError("Taille des dossiers modifiée depuis l'audit")
     call([tool,stage.name,result.name],work)
-    checked(result, work)
+    digest = filehash(checked(result,work),stop)
     shutil.rmtree(stage)
     check_stop(stop)
     call([tool,result.name,restored.name],work)
@@ -231,10 +239,8 @@ def make_wua(root, mapping, source_bytes, work, result, tool, call, stop):
             raise ValueError("Écart après extraction WUA — " + name)
     if original != check:
         raise ValueError("Fichier ou dossier absent après extraction WUA")
-    if manifest(root,mapping,stop) != original:
-        raise ValueError("Contenu Wii U modifié pendant le traitement")
     count = sum(x is not None for x in original.values())
-    return f"WUA — {len(mapping)} composant(s), {count} fichiers, chemins, dossiers et SHA-256 conformes"
+    return f"WUA — {len(mapping)} composant(s), {count} fichiers, chemins, dossiers et SHA-256 conformes",digest,manifest_digest(check)
 
 def is_wud(path):
     if not 3*SECTOR <= path.stat().st_size <= 32*1024**3 or path.stat().st_size % SECTOR:
@@ -296,9 +302,10 @@ def make_wux(src, result, stop):
         output.seek(WUX_HEAD.size)
         output.write(table)
     del index, table
-    if verify_wux(result,size,stop)!=h.hexdigest() or filehash(src,stop)!=h.hexdigest():
+    digest = filehash(result,stop)
+    if verify_wux(result,size,stop)!=h.hexdigest():
         raise ValueError("La relecture du disque WUX diffère de la source WUD")
-    return "WUX — SHA-256 du disque reconstruit en flux conforme au WUD " + h.hexdigest()
+    return "WUX — SHA-256 du disque reconstruit en flux conforme au WUD " + h.hexdigest(),digest,h.hexdigest()
 
 # Lecture des tables de fichiers publiques. Les contenus NCA restent opaques.
 def read_at(stream, offset, length, end):

@@ -23,6 +23,7 @@ _STATUS = {
     "espace insuffisant": "insufficient space",
     "sans gain": "no space saved",
     "annule": "cancelled",
+    "interrompu": "interrupted",
     "erreur": "error",
 }
 
@@ -66,11 +67,19 @@ _AUDIT = {
 }
 
 _CONVERSION = {
+    "Sortie différente du SHA-256 enregistré.": "Output differs from the recorded SHA-256 hash.",
+    "Fichier temporaire ou chemin non sûr.": "Temporary file or unsafe path.",
+    "Preuve de conversion absente ou non concordante.": "Missing or mismatched conversion receipt.",
+    "RP6_CONVERTER_TIMEOUT_SECONDS doit être un nombre positif et fini.": "RP6_CONVERTER_TIMEOUT_SECONDS must be a finite positive number.",
     "Annulé": "Cancelled",
     "Annulé.": "Cancelled.",
     "\nAnnulé.": "\nCancelled.",
     "Conversion annulée": "Conversion cancelled",
-    "Sortie existante conservée (non revérifiée).": "Existing output kept without rechecking it.",
+    "Sortie existante vérifiée avec les sources.": "Existing output verified against the sources.",
+    "Sortie modifiée pendant la vérification.": "Output changed during verification.",
+    "En-tête CSO v1 incompatible avec cet ISO.": "The CSO v1 header does not match this ISO.",
+    "Table CSO tronquée.": "Truncated CSO index.",
+    "WUA différent de la copie vérifiée.": "WUA differs from the verified copy.",
     "Source modifiée depuis l'audit.": "The source has changed since the audit.",
     "Descripteur ou pistes modifiés depuis l'audit.": "The descriptor or tracks have changed since the audit.",
     "Prévoir jusqu'à deux fois la taille du jeu + 256 Mio.": "Allow up to twice the game size plus 256 MiB.",
@@ -198,6 +207,7 @@ _PREFIX = {
 }
 
 _PATTERN = (
+    (r"Vérification interrompue — délai dépassé \(([+\de.-]+) s\)\.",r"Verification interrupted — timed out (\1 s)."),
     (r"(.+) — empreinte inconnue\. Utiliser la version vérifiée du guide\.", r"\1 — unknown build. Use the verified build linked in the guide."),
     (r"(.+) — version trop ancienne\. Minimum requis ([\d.]+)\.", r"\1 — too old. Minimum required version is \2."),
     (r"(.+) — version non reconnue\. Minimum requis ([\d.]+)\.", r"\1 — unrecognized version. Minimum required version is \2."),
@@ -224,6 +234,10 @@ _PATTERN = (
 def _message(text: str) -> str:
     if text in _FIXED:
         return _FIXED[text]
+    if text.startswith("Réutilisation refusée — "):
+        return "Reuse refused — " + _message(text.removeprefix("Réutilisation refusée — "))
+    if text.startswith("Résidu temporaire ignoré — "):
+        return "Skipped temporary file or folder — " + text.removeprefix("Résidu temporaire ignoré — ")
     for prefix, english in _PREFIX.items():
         if text.startswith(prefix):
             return english + text[len(prefix):]

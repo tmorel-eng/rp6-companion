@@ -73,5 +73,23 @@ jobs:
             if (!$item -or !(Test-Path -LiteralPath $item -PathType Leaf)) { throw "Missing converter $item" }
           }
           python -m unittest -v test_retroid_audit.AuditTests.test_real_single_bin test_retroid_audit.AuditTests.test_real_gdi test_retroid_audit.AuditTests.test_real_dvd test_retroid_audit.AuditTests.test_real_rvz test_retroid_audit.AuditTests.test_real_cso test_v2.Cases.test_zarchive
+      - name: Check a valid CHD again, then corrupt it and require refusal
+        run: python -m unittest -v test_retroid_audit.AuditTests.test_refuse_existing_corrupt_chd
       - name: Regression suite
         run: python -m unittest discover -q
+      - name: Build and smoke-test the portable Windows pilot
+        if: github.ref == 'refs/heads/fix/v4-04-recheck'
+        run: |
+          python -I -m pip --isolated install --only-binary=:all: --require-hashes -r windows-build.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Build prerequisites failed' }
+          python construire_windows.py
+          if ($LASTEXITCODE -ne 0) { throw 'Windows smoke test failed' }
+          Move-Item RP6-Companion-*-Windows-x64.zip RP6-Companion-Conversion-Pilot-Windows-x64.zip
+          Write-Host "Portable ZIP SHA-256 $((Get-FileHash RP6-Companion-Conversion-Pilot-Windows-x64.zip).Hash)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref == 'refs/heads/fix/v4-04-recheck'
+        with:
+          archive: false
+          path: RP6-Companion-Conversion-Pilot-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14

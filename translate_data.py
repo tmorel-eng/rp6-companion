@@ -199,6 +199,8 @@ _USB = {
     "Choisir un fichier de jeu pris en charge. PS3 et Switch 2 en mode observation uniquement.": "Choose a supported game file. PS3 and Switch 2 support observation only.",
     "Espace interne insuffisant ou indéterminé. Marge requise de 1 Gio.": "Internal storage is insufficient or unknown. Allow 1 GiB of extra space.",
     "Calcul SHA-256 sur le PC…": "Computing SHA-256 on the PC…",
+    "Preuve de conversion absente ou non concordante.": "Missing or mismatched conversion proof.",
+    "Fichier temporaire ou chemin non sûr.": "Temporary file or unsafe path.",
     "Copie USB non vérifiée. Aucune tentative de lancement.": "Could not verify the USB copy. No launch attempted.",
     "Nom non généré par cet outil": "The tool did not generate this name",
     "Copie modifiée, suppression refusée": "The copy has changed. Deletion refused.",

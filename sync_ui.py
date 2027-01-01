@@ -31,10 +31,12 @@ def show(parent, lang):
     busy = False
     controls, backup_controls = [], []
 
-    hint = tr("PC → microSD in a card reader. Includes all files and subfolders. "
-              "Card-only files stay in place. Close other apps using these folders.",
-              "PC → microSD dans un lecteur. Tous les fichiers et sous-dossiers sont inclus. "
-              "Les fichiers propres à la carte restent en place. Fermez les applications utilisant ces dossiers.")
+    hint = tr("PC → microSD in a card reader. Close other apps using these folders. "
+              "Known partial downloads are skipped. Unverified files in convertis block copying. "
+              "Card-only files stay in place.",
+              "PC → microSD dans un lecteur. Fermez les applications utilisant ces dossiers. "
+              "Les téléchargements partiels reconnus sont ignorés. Un fichier non vérifié dans convertis bloque "
+              "la copie. Les fichiers propres à la carte restent en place.")
     ttk.Label(frame, text=hint, wraplength=670, foreground="#344d63").grid(
         row=0, columnspan=3, sticky="w", pady=(0, 10))
 

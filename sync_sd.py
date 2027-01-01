@@ -185,10 +185,23 @@ def _digest(path, stop, output=None):
     return File(size, digest.hexdigest())
 
 
+def _proof(path, stop):
+    """Revalidate managed sources. Independent originals have no receipt."""
+    from retroid_audit import transfer_digest
+    try:
+        return transfer_digest(path, stop)
+    except ValueError as exc:
+        raise SyncError("Missing or mismatched conversion proof. Verify the conversion again",
+                        "Preuve de conversion absente ou non concordante. Revérifier la conversion",
+                        path) from exc
+
+
 def _files(folder, device, stop):
+    from retroid_audit import temporary_name
     seen = set()
     for path in sorted(folder.iterdir(), key=lambda p: p.name):
         _cancel(stop)
+        if temporary_name(path.name): continue
         _check_name(path.name)
         key = _key(path.name)
         if key in seen:
@@ -221,11 +234,14 @@ def _filesystem(folder):
 
 def plan(source, card, *, replace=False, backup=None, stop=lambda: False):
     """Read-only preview. Replacement requires its own existing backup folder."""
+    from retroid_audit import temporary_name
     _cancel(stop)
     if replace != (backup is not None):
         raise SyncError("Use replacement and a separate backup folder together",
                         "Pour remplacer, indiquer un dossier de sauvegarde distinct", "--replace --backup")
     source, card = _root(source), _root(card)
+    if any(temporary_name(part) for part in source.parts):
+        _unsafe(source)
     backup = _root(backup) if replace else None
     roots = [source, card] + ([backup] if backup else [])
     volumes = tuple(_identity(p) for p in roots)
@@ -259,7 +275,9 @@ def plan(source, card, *, replace=False, backup=None, stop=lambda: False):
             check_size(card, relative, _stat(path, False).st_size)
         else:
             original = _digest(target, stop)
-        src = _digest(path, stop)
+        # A managed file has already been hashed against its validated receipt.
+        proof = _proof(path, stop)
+        src = _digest(path, stop) if proof is None else File(_stat(path, False).st_size, proof)
         if original is None:
             action = "copy"
         elif original == src:
@@ -365,6 +383,10 @@ def apply(preview, *, stop=lambda: False, say=lambda message: None, lang="en"):
     for item in changes:
         _cancel(stop)
         source = _checked_path(current.source, pc, item.relative)
+        # Backup can take minutes. Recheck the authorization just before writing.
+        proof = _proof(source, stop)
+        if proof is not None and proof != item.source.sha256:
+            _changed(source)
         if item.action == "copy":
             _copy_new(source, current.card, sd, item.relative, item.source, stop)
         else:

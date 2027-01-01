@@ -7,7 +7,6 @@ Décompresser les utilitaires utiles ici, chacun dans son propre dossier avec se
 Exemples pour Windows :
   tools\zarchive\zarchive.exe
   tools\platform-tools\adb.exe
-  tools\nsz\nsz.exe
   tools\chdman\chdman.exe
   tools\dolphin\DolphinTool.exe
   tools\maxcso\maxcso.exe

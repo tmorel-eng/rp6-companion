@@ -2,6 +2,7 @@
 from __future__ import annotations
 from pathlib import Path, PurePosixPath
 import hashlib
+import os
 import json
 import re
 import struct
@@ -103,20 +104,87 @@ def receipt_id(path):
     stat=path.stat()
     return hashkey(str(path.resolve()),stat.st_size,stat.st_mtime_ns)
 
-def remember(out,path,game):
-    """Carte des sorties du même PC. Aucune écriture dans le dossier des ROMs."""
-    import retroid_audit as r
-    target=out/"correspondances"/(receipt_id(path)+".json")
-    r.safe_output(out,target)
-    target.parent.mkdir(parents=True,exist_ok=True)
-    data={k:game.get(k) for k in ("system","gid","revision","title","path","game_key","identity")}
-    with target.open("x",encoding="utf-8") as file: json.dump(data,file,ensure_ascii=False)
+def _record(out,path):
+    # A stable slot keeps a known digest available even if length or mtime changes.
+    relative = path.relative_to(out/"convertis")
+    return out/"correspondances"/(hashkey("v2",os.path.normcase(str(relative)))+".json")
 
-def receipt(out,path):
+
+def _read_record(out,p):
+    if nt.checked(p,out).stat().st_size>1024*1024:
+        raise ValueError("Preuve de conversion absente ou non concordante.")
+    return json.loads(p.read_bytes())
+
+
+def _write_record(out,path,data):
+    import retroid_audit as r
+    p=_record(out,path)
+    r.safe_output(out,p)
+    p.parent.mkdir(parents=True,exist_ok=True)
+    tmp=p.with_name(".rp6-"+uuid.uuid4().hex+".part")
     try:
+        with tmp.open("x", encoding="utf-8") as file:
+            json.dump(data,file,ensure_ascii=True)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(tmp,p)
+        # A stale withdrawn record cannot authorize a transfer.
+        try: p.with_suffix(".revoked").unlink(missing_ok=True)
+        except OSError: pass
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def begin_recheck(out,path):
+    """Withdraw authority before any attempt. Keep the last digest for early rejection."""
+    p=_record(out,path)
+    revoked=p.with_suffix(".revoked")
+    if p.exists():
+        # Rename first. No new file or space is needed to withdraw the proof.
+        nt.checked(p,out)
+        if revoked.exists(): p.replace(revoked)
+        else: p.rename(revoked)
+    if revoked.exists():
+        p=revoked
+    elif path.is_file():
         p=out/"correspondances"/(receipt_id(path)+".json")
-        if nt.checked(p,out).stat().st_size>8192: return {}
-        d=json.loads(p.read_text(encoding="utf-8"))
+        if not p.exists(): return None
+    else:
+        return None
+    try:
+        data=_read_record(out,p)
+    except (ValueError,RecursionError):
+        data={}
+    prior=data.get("output_sha256") if isinstance(data,dict) else None
+    if not isinstance(prior,str) or not re.fullmatch("[a-f0-9]{64}",prior): prior=None
+    return prior
+
+
+def record_verified(out,path,root,entry,version,source,digest,stop):
+    """Only the round-trip verifier can supply this pair of digests."""
+    import conseils
+    import retroid_audit as r
+    original=game(entry.system,entry.path,root,entry,stop=stop)
+    conseils.personalise(original,conseils.records(out).get(original["game_key"],[]))
+    data={k:original[k] for k in ("system","gid","revision","title","path","game_key","identity")}
+    data.update(schema=2, verified=True, root=str(root), titles=entry.titles,
+                method=entry.method,tool=r.CONVERTERS[entry.method],version=version,
+                target=path.relative_to(out/"convertis").as_posix(),
+                source_sha256=source, output_sha256=digest)
+    if r.source_digest(root,entry.path,entry.method,entry.titles,stop)!=source:
+        raise ValueError("Sources modifiées pendant conversion.")
+    if r.existing_digest(path,out,stop)!=digest:
+        raise ValueError("Sortie modifiée pendant la vérification.")
+    nt.check_stop(stop)
+    _write_record(out,path,data)
+
+
+def receipt(out,path,stop=lambda:False):
+    import retroid_audit as r
+    try:
+        managed=path.is_relative_to(out/"convertis")
+        p=_record(out,path) if managed else out/"correspondances"/(receipt_id(path)+".json")
+        d=_read_record(out,p)
         if not isinstance(d,dict) or not isinstance(d.get("game_key"),str) or not re.fullmatch("[a-f0-9]{32}",d["game_key"]): return {}
         allowed={".chd": {"ps1","ps2","saturn","dc","pcecd","segacd"},
                  ".wua":{"wiiu"},".wux":{"wiiu"},".nsz":{"switch"},".xcz":{"switch"},
@@ -125,8 +193,26 @@ def receipt(out,path):
         if d.get("gid")!=normalize(d["system"],d.get("gid")) or is_extra(d["system"],d["gid"]): return {}
         rev=d.get("revision")
         if rev is not None and (type(rev) is not int or not 0<=rev<=255): return {}
+        digest=d.get("output_sha256")
+        if not isinstance(digest,str) or not re.fullmatch("[a-f0-9]{64}",digest): return {}
+        if managed:
+            method=d.get("method")
+            if (d.get("schema")!=2 or d.get("verified") is not True
+                    or r.FORMATS.get(method)!=path.suffix.lower()
+                    or d.get("tool")!=r.CONVERTERS[method]
+                    or not isinstance(d.get("version"),str) or not d["version"]
+                    or Path(d["target"])!=path.relative_to(out/"convertis")
+                    or not isinstance(d["titles"],dict)
+                    or Path(d["path"]).is_absolute() or ".." in Path(d["path"]).parts):
+                return {}
+            if r.source_digest(Path(d["root"]),d["path"],method,d["titles"],stop)!=d["source_sha256"]:
+                return {}
+        if nt.filehash(nt.checked(path,out if managed else path.parent),stop)!=digest: return {}
+        # A concurrent recheck may have invalidated this record during hashing.
+        if managed and _read_record(out,p)!=d: return {}
         return d
-    except (OSError,ValueError,TypeError,RecursionError): return {}
+    except InterruptedError: raise
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,RecursionError): return {}
 
 def is_extra(system,gid):
     return bool((system=="switch" and gid and not gid.endswith("000")) or
@@ -162,7 +248,7 @@ def comparisons(rows):
         if any(original.get(k)!=row.get(k) for k in ("system","gid","revision")): continue
         yield i,j
 
-def game(system,path,root=None,entry=None,out=None):
+def game(system,path,root=None,entry=None,out=None,*,stop=lambda:False,_checked_receipt=None):
     """Avec root=None, index de noms uniquement. Ne jamais ouvrir un chemin tiré d'un rapport."""
     import retroid_audit as r
     path=str(path).replace("\\","/")
@@ -198,7 +284,8 @@ def game(system,path,root=None,entry=None,out=None):
         ext=".dossier"
     elif src is not None:
         try:
-            ref=receipt(out,src) if out and ext in {".cso",".rvz",".wua",".wux",".nsz",".xcz",".chd"} else {}
+            if out and ext in {".cso",".rvz",".wua",".wux",".nsz",".xcz",".chd"}:
+                ref=_checked_receipt if _checked_receipt is not None else receipt(out,src,stop)
             if ext==".cue" and entry and entry.refs: src=nt.checked(root/entry.refs[0],root)
             detected,gid,rev,internal_title=read_meta(src,system)
             if gid: identity="Métadonnées"
@@ -210,6 +297,7 @@ def game(system,path,root=None,entry=None,out=None):
             if shown.name.upper()=="PARAM.SFO":
                 title=internal_title or shown.parent.name
                 ext=".dossier"
+        except InterruptedError: raise
         except (OSError,ValueError,TypeError,IndexError,struct.error,OverflowError):
             ref={}
             notes.append("Métadonnées internes inaccessibles ou non reconnues.")
@@ -252,7 +340,7 @@ def game(system,path,root=None,entry=None,out=None):
     return result
 
 
-def previous_copy(original,out,wua_target=""):
+def previous_copy(original,out,wua_target="",stop=lambda:False):
     """Cherche une sortie déjà vérifiée à son emplacement prévu, sans parcourir le dossier."""
     if original["kind"] or original.get("source_game_key"): return
     target=original["proposed"] or wua_target
@@ -265,11 +353,14 @@ def previous_copy(original,out,wua_target=""):
     folder=out/"convertis"
     try:
         dest=nt.checked(folder/target,out)
-        saved=receipt(out,dest)
+        saved=receipt(out,dest,stop)
         if saved.get("game_key")!=original["game_key"] or saved.get("system")!=original["system"]: return
-        copy=game(original["system"],target,folder,out=out)
+        # Reuse this check within this call only to avoid hashing large files twice.
+        copy=game(original["system"],target,folder,out=out,_checked_receipt=saved)
+    except InterruptedError: raise
     except (ValueError,OSError): return
     if copy.get("source_game_key")==original["game_key"] or (not saved.get("gid") and not copy["kind"]):
+        copy["converted_from"]=original["game_key"]
         copy["notes"].append("Copie retrouvée dans les résultats. Vérifier séparément son fonctionnement en jeu.")
         return copy
 
@@ -287,7 +378,7 @@ def entries(r,es,root,out,stop):
         if e.status in {"interne","piste"}: continue
         if not e.titles and (p.suffix.lower() not in accepted or p.suffix.lower() in {".rap",".rif",".sub",".exe",".mdf",".elf"}): continue
         if p.suffix.lower()==".bin" and e.system not in {"ps1","ps2","md","saturn","segacd","pcecd"}: continue
-        original=game(e.system,e.path,root,e,out)
+        original=game(e.system,e.path,root,e,out,stop=stop)
         result.append(original)
         if root is not None and out is not None:
             wua_target=""
@@ -296,6 +387,6 @@ def entries(r,es,root,out,stop):
                 base=p.parent.parent
                 label=base.name or root.name or "WiiU"
                 wua_target=str(base.parent/f"{label} [{original['gid'].lower()}].wua")
-            copy=previous_copy(original,out,wua_target)
+            copy=previous_copy(original,out,wua_target,stop)
             if copy: result.append(copy)
     return result
