@@ -24,6 +24,7 @@ import device_rp6
 import dolphin_batch
 import nintendo_batch
 import batch_dialog
+import kiosk_dialog
 import benchmark_ui
 import coach_ui
 import pocket
@@ -552,6 +553,7 @@ def show(r, *, check_output=None):
         hints={"7-Zip":seven_path.get().strip(),"Dolphin":tools["dolphin"].get().strip()}
         batch_dialog.show(win,root,out,paths,language,submit,hints=hints)
     btn(verify_row,"Vérifier tous mes jeux",all_games,True)
+    btn(verify_row,"Kiosk…",lambda: kiosk_dialog.show(win,lang,output.get()))
     table=grid(pc,[("Console",95),("Format",74),("État",88),("Volume",90),("Source",580)])
     table.bind("<<TreeviewSelect>>",lambda e:say(picked().note or picked().target or picked().path) if table.selection() else None)
     titles=tk.StringVar()

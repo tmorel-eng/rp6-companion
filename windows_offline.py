@@ -41,6 +41,7 @@ FILES = (
     "azahar_profile.py", "dolphin_titles.py", "switch_wiiu.py", "pocket.py",
     "coach.py", "coach_ui.py", "coach_page.py", "telemetry.py", "firmware.py", "optimizer.py",
     "emulator_paths.py", "local_reference.py", "batch_dialog.py", "pcsx2_check.py", "ppsspp_check.py", "rpcs3_check.py",
+    "kiosk_dialog.py", "kiosk_export.py", "KIOSK-WINDOWS.md",
     "nintendo_batch.py", "nintendo_launch.py", "eden_check.py", "azahar_check.py", "cemu_check.py",
     "dolphin_archive.py", "dolphin_batch.py", "dolphin_report.py", "dolphin_verify.py",
     "benchmark_ui.py", "benchmarks.py", "sync_sd.py", "sync_ui.py", "shelf_ui.py",
