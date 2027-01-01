@@ -85,7 +85,19 @@ class ConverterTimeoutTests(unittest.TestCase):
 
         (self.root / "Next.wud").write_bytes(wud())
         second, = (e for e in r.scan(self.root, wiiu=True)[0] if e.method == "wux")
-        with patch.dict(os.environ, {ENV: "2"}), patch.object(subprocess, "Popen", launch):
+        # The deliberately stalled step is verify. On a busy Windows host the
+        # Python interpreter for createcd alone can take over two seconds to
+        # start. Give that setup step its normal production budget so this test
+        # actually reaches the hung child, retaining the real two-second check.
+        original_timeout = r._converter_timeout
+
+        def timeout_for_step(cmd):
+            if cmd[1] == "verify":
+                with patch.dict(os.environ, {ENV: "2"}):
+                    return original_timeout(cmd)
+            return original_timeout(cmd)
+
+        with patch.object(r, "_converter_timeout", timeout_for_step), patch.object(subprocess, "Popen", launch):
             start = time.monotonic()
             failed, ok = r.execute(self.root, self.out, [self.entry, second], {"chdman": str(tool)}, say=lambda _: None)
         elapsed = time.monotonic() - start
