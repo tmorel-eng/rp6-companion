@@ -165,7 +165,7 @@ An accepted launch request can still end at a menu. Android exits, foreground sa
 
 ## Convert a copy
 
-Back up saves first. Review the [tool links](LISEZ-MOI.md#convertir-une-copie) and select trusted executables in **Tools**. The supported paths include DolphinTool for RVZ, maxcso for CSO, chdman for eligible CHD inputs, ZArchive for WUA and a built-in WUD to WUX converter. NSZ and XCZ are experimental for first-generation Switch base games. Confirm the installed emulator reads the target format. PS3, Vita, Xbox and Switch 2 keep their original formats.
+Back up saves first. Review the [tool links](LISEZ-MOI.md#convertir-une-copie) and select trusted executables in **Tools**. The supported paths include DolphinTool for RVZ, maxcso for CSO, chdman for eligible CHD inputs, ZArchive for WUA and a built-in WUD to WUX converter. Switch files are audit-only. NSZ/XCZ conversion is paused pending a verified round trip. Confirm the installed emulator reads the target format. PS3, Vita, Xbox and Switch 2 keep their original formats.
 
 Each conversion checks its tool before writing output. Use chdman 0.265+ or maxcso 1.13.0+. For tools without a version command, use the exact verified builds of [Dolphin 2612 x64](https://dl.dolphin-emu.org/releases/2612/dolphin-2612-x64.7z) and [ZArchive 0.1.2](https://github.com/Exzap/ZArchive/releases/tag/v0.1.2). Keep DolphinTool with the other files from its archive. Other builds, including newer ones, can be rejected. Auditing requires none of these tools.
 

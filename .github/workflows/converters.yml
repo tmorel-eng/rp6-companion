@@ -67,5 +67,11 @@ jobs:
           python -m unittest -v test_retroid_audit.AuditTests.test_chdman_split_tracks
       - name: Check converter identities
         run: python -m unittest -v test_retroid_audit.AuditTests.test_converter_builds
+      - name: Real conversions with synthetic data
+        run: |
+          foreach ($item in @($env:MAXCSO_TEST, $env:DOLPHIN_TEST, $env:ZARCHIVE_TEST, $env:CHDMAN_TEST)) {
+            if (!$item -or !(Test-Path -LiteralPath $item -PathType Leaf)) { throw "Missing converter $item" }
+          }
+          python -m unittest -v test_retroid_audit.AuditTests.test_real_single_bin test_retroid_audit.AuditTests.test_real_gdi test_retroid_audit.AuditTests.test_real_dvd test_retroid_audit.AuditTests.test_real_rvz test_retroid_audit.AuditTests.test_real_cso test_v2.Cases.test_zarchive
       - name: Regression suite
         run: python -m unittest discover -q

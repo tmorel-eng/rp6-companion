@@ -12,7 +12,7 @@ VERSION = "3.5-dev"
 BASE = Path(sys.executable if getattr(sys,"frozen",False) else __file__).resolve().parent
 GIB = 1024**3
 TOOLS = {"chdman": ("chdman.exe","chdman"), "dolphin": ("DolphinTool.exe","dolphin-tool","DolphinTool"), "maxcso": ("maxcso.exe","maxcso")}
-TOOLS.update({"zarchive":("zarchive.exe","zarchive"),"nsz":("nsz.exe","nsz"),"adb":("adb.exe","adb")})
+TOOLS.update({"zarchive":("zarchive.exe","zarchive"),"adb":("adb.exe","adb")})
 ALIASES = {
     "switch2":["switch2","ns2","nintendoswitch2","nx2"],
     "ps1": ["ps1","psx","psone","playstation","sonyplaystation","playstation1"],
@@ -248,10 +248,11 @@ def scan(root, stop=lambda:False, say=lambda s:None, ps2=False, duplicates=False
                         if not nt.is_wud(p): raise ValueError("En-tête WUD absent ou taille invalide")
                         method, enabled="wux",wiiu
                     else:
-                        method, enabled=nt.switch_method(p,root),switch
+                        method, enabled=nt.switch_method(p,root),False
                     e.note=nt.PROFILES[method]+" — essai sur la console conseillé"
+                    if ext!=".wud": e.note=nt.SWITCH_PAUSED
                     if enabled: e.method=method
-                    else: e.status="pilote"
+                    else: e.status="pilote" if ext==".wud" else "manuel"
             except (OSError,ValueError) as exc:
                 e.status="manuel"
                 e.note=str(exc)
@@ -495,7 +496,8 @@ def convert_one(e,root,out,tools,stop,log):
 
 def convert_nintendo(e,root,src,dest,tools,stop,log):
     kind=e.method
-    required={"wua":"zarchive","wux":None,"nsz":"nsz","xcz":"nsz"}[kind]
+    if kind in {"nsz","xcz"}: raise ValueError(nt.SWITCH_PAUSED)
+    required={"wua":"zarchive","wux":None}[kind]
     tool=tools.get(required)
     if required and not tool: return "outil absent",0,required
     if tool: tool=str(Path(tool).resolve())
@@ -505,17 +507,15 @@ def convert_nintendo(e,root,src,dest,tools,stop,log):
     if shutil.disk_usage(dest.parent).free<capacity:
         return "espace insuffisant",0,"Espace libre requis "+gib(capacity)
     def call(args,where):
-        run(args,log,stop,cwd=where,private=kind in {"nsz","xcz"})
+        run(args,log,stop,cwd=where)
     with tempfile.TemporaryDirectory(prefix=".retroid-",dir=dest.parent) as temp:
         t=Path(temp).resolve()
         result=t/("result"+dest.suffix)
         if kind=="wua":
             if not e.titles: raise ValueError("Aucun composant Wii U")
             verification=nt.make_wua(root,e.titles,e.effective(),t,result,tool,call,stop)
-        elif kind=="wux":
-            verification=nt.make_wux(src,result,stop)
         else:
-            verification=nt.make_switch(root,src,t,result,tool,call,stop)
+            verification=nt.make_wux(src,result,stop)
         nt.checked(result,t)
         if not result.stat().st_size: raise ValueError("Résultat vide")
         return publish(e,result,dest,verification,stop)
@@ -617,13 +617,15 @@ def main():
     ap.add_argument(*cli.aliases("--oui","--yes"),dest="oui",action="store_true",
                     help=choose("Autoriser la conversion avec convert","Allow conversion with the convert command"))
     ap.add_argument("--wiiu",action="store_true",help=cli.text("Autoriser WUA et WUX"))
-    ap.add_argument("--switch",action="store_true",help=cli.text("Autoriser NSZ et XCZ par blocs"))
+    ap.add_argument("--switch",action="store_true",help=cli.text(nt.SWITCH_PAUSED))
     ap.add_argument(*cli.aliases("--lot-teste","--tested-batch"),dest="lot_teste",action="store_true",
                     help=cli.text("Autoriser plusieurs essais Nintendo après validation sur console"))
     ap.add_argument("--format",choices=sorted(nt.NINTENDO),help=cli.text("Limiter la conversion à un format Nintendo"))
     for k in TOOLS:
         if k!="adb": ap.add_argument("--"+k,default="",metavar=choose("OUTIL","TOOL"))
     a=ap.parse_args(args)
+    if a.action=="convert" and (a.switch or a.format in {"nsz","xcz"} or a.console=="switch"):
+        ap.error(cli.text(nt.SWITCH_PAUSED))
     if a.limite<0: ap.error(choose("--limite doit être positive ou nulle","--limit must be zero or a positive integer"))
     root,out=check_roots(a.source,a.sortie)
     es,ws=scan(root,lambda:False,cli.say,a.ps2_pilote,a.doublons,a.wiiu,a.switch)

@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET
 from collections import defaultdict
 from pathlib import Path
 
+SWITCH_PAUSED = "Conversion NSZ/XCZ suspendue en attente de tests réels. Audit disponible."
 NINTENDO = {"wua", "wux", "nsz", "xcz"}
 PROFILES = {"wua": "Wii U · WUA", "wux": "Wii U · WUX", "nsz": "Switch · NSZ", "xcz": "Switch · XCZ"}
 SIZES = {"wua": 2, "wux": 1, "nsz": 2, "xcz": 2}
@@ -388,29 +389,3 @@ def switch_method(path,root):
         raise ValueError("DLC ou mise à jour probable, paquet conservé")
     inspect_switch(path)
     return {".nsp":"nsz",".xci":"xcz"}[path.suffix.lower()]
-
-def make_switch(root,src,work,result,tool,call,stop):
-    if switch_method(src,root) != result.suffix[1:]:
-        raise ValueError("Format différent de l'audit")
-    # Une copie isolée évite tout accès en écriture de NSZ à la source.
-    local=work/("input"+src.suffix.lower())
-    original=filehash(src,stop,local)
-    packed=work/"packed"
-    restored=work/"restored"
-    packed.mkdir()
-    restored.mkdir()
-    check_stop(stop)
-    call([tool,"-C","--block","--bs","20","--keep","--verify","--level","5",
-          "--threads","2","--multi","1","--output",packed,local],work)
-    produced=checked(packed/("input"+result.suffix),work)
-    count=inspect_switch(produced)
-    local.unlink()
-    check_stop(stop)
-    call([tool,"-D","--output",restored,produced],work)
-    recovered=checked(restored/local.name,work)
-    if recovered.stat().st_size!=src.stat().st_size or filehash(recovered,stop)!=original:
-        raise ValueError("Conteneur restauré non identique à l'original, conversion rejetée")
-    if filehash(src,stop)!=original:
-        raise ValueError("Source modifiée pendant la conversion")
-    produced.rename(result)
-    return f"{count} fichier(s) NCZ par blocs, SHA-256 du conteneur complet identique {original}"
