@@ -26,6 +26,36 @@ jobs:
           7z e $archive -o"$env:RUNNER_TEMP" chdman.exe -y
           if ($LASTEXITCODE -ne 0) { throw 'Cannot extract chdman' }
           "CHDMAN_TEST=$env:RUNNER_TEMP\chdman.exe" >> $env:GITHUB_ENV
+      - name: Verify Windows converter builds
+        run: |
+          $dir = $env:RUNNER_TEMP
+          function Get-ConverterAsset($url, $name) {
+            curl.exe -fsSL --retry 3 $url -o "$dir\$name"
+            if ($LASTEXITCODE -ne 0) { throw "Cannot fetch $name" }
+            $hash = (Get-FileHash "$dir\$name").Hash
+            Write-Host "$name $hash"
+          }
+          $mame = 'https://github.com/mamedev/mame/releases/download/mame0264'
+          Get-ConverterAsset "$mame/mame0264b_64bit.exe" mame0264b_64bit.exe
+          Get-ConverterAsset "$mame/SHA256SUMS" checksums.txt
+          $digest = (Get-FileHash "$dir\mame0264b_64bit.exe").Hash
+          if (!(Select-String -Path "$dir\checksums.txt" -Pattern "^$digest\s+\*?mame0264b_64bit\.exe$")) { throw 'MAME 0.264 archive SHA-256 mismatch' }
+          7z e "$dir\mame0264b_64bit.exe" -o"$dir\old" chdman.exe -y
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot extract chdman 0.264' }
+          "CHDMAN_OLD_TEST=$dir\old\chdman.exe" >> $env:GITHUB_ENV
+          Get-ConverterAsset 'https://github.com/Exzap/ZArchive/releases/download/v0.1.2/zarchive.exe' zarchive.exe
+          Get-ConverterAsset 'https://github.com/unknownbrackets/maxcso/releases/download/v1.13.0/maxcso_v1.13.0_windows.7z' maxcso.7z
+          Get-ConverterAsset 'https://dl.dolphin-emu.org/releases/2612/dolphin-2612-x64.7z' dolphin.7z
+          if ((Get-FileHash "$dir\dolphin.7z").Hash -ne 'fc5a702ef369a822cd29c61e114ee36499ad747fe7acdc439bc2a907e890f5ad') { throw 'Dolphin SHA-256 mismatch' }
+          7z x "$dir\dolphin.7z" -o"$dir\dolphin" -y
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot extract Dolphin' }
+          $tool = (Get-ChildItem "$dir\dolphin" -Recurse -Filter DolphinTool.exe | Select-Object -First 1).FullName
+          Write-Host "DolphinTool $((Get-FileHash $tool).Hash)"
+          "DOLPHIN_TEST=$tool" >> $env:GITHUB_ENV
+      - name: Refuse chdman 0.264 before conversion
+        run: |
+          if (!(Test-Path $env:CHDMAN_OLD_TEST)) { throw 'Missing chdman 0.264' }
+          python -m unittest -v test_retroid_audit.AuditTests.test_chdman_too_old
       - name: Verify the two-BIN CD round trip
         run: |
           if (!(Test-Path $env:CHDMAN_TEST)) { throw 'Missing chdman' }

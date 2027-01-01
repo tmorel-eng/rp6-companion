@@ -365,6 +365,31 @@ def find_tool(k,override=""):
                 if p.is_file(): return str(p.resolve())
     return None
 
+# Check the selected converter before starting work, including direct API calls.
+BANNERS = {
+    "chdman": ("0.265", "help", r"^chdman - MAME .*?manager (\d+\.\d+)(?:\s|$)"),
+    "maxcso": ("1.13.0", "--version", r"^maxcso v(\d+\.\d+\.\d+)\s*$"),
+}
+
+def check_converter(key, tool, log):
+    minimum, flag, pattern = BANNERS[key]
+    message = f"{key} — version non reconnue. Minimum requis {minimum}."
+    try:
+        proc = subprocess.run([tool, flag], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, timeout=10,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ValueError(message) from exc
+    # maxcso writes its version on stderr and exits with status 1.
+    match = re.search(pattern, proc.stdout.decode("utf-8", "replace"), re.MULTILINE | re.I)
+    if not match or proc.returncode not in ((0, 1) if key == "maxcso" else (0,)):
+        raise ValueError(message)
+    version = match[1]
+    print(key, version, file=log, flush=True)
+    if tuple(map(int,version.split("."))) < tuple(map(int,minimum.split("."))):
+        raise ValueError(f"{key} {version} — version trop ancienne. Minimum requis {minimum}.")
+    return version
+
 def run(cmd,log,stop,cwd=None,private=False):
     if stop(): raise InterruptedError("Annulé")
     log.write("\n$ "+subprocess.list2cmdline([str(x) for x in cmd])+"\n"); log.flush()
@@ -402,6 +427,7 @@ def convert_one(e,root,out,tools,stop,log):
     k={"rvz":"dolphin","cso":"maxcso","cd":"chdman","gdi":"chdman","ps2dvd":"chdman"}[e.method]
     tool=tools.get(k)
     if not tool: return "outil absent",0,k
+    if k in BANNERS: check_converter(k,tool,log)
     dest.parent.mkdir(parents=True,exist_ok=True)
     # Espace conservateur : résultat + image restaurée + marge. Pas de suppression d'originaux.
     if shutil.disk_usage(dest.parent).free < 2*e.effective()+256*1024**2: return "espace insuffisant",0,"Prévoir jusqu'à deux fois la taille du jeu + 256 Mio."
