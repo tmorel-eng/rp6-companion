@@ -153,6 +153,34 @@ class IdentificationTests(unittest.TestCase):
         self.assertFalse(replacement["gid"])
         self.assertNotEqual(item["game_key"], replacement["game_key"])
 
+    def test_previous_copy_checks_content_even_with_unchanged_size_and_time(self):
+        import json
+        import os
+        source = self.game("ps2", "Demo [SLES-12345].iso", b"fixture")
+        dest = self.out/"convertis"/"Demo [SLES-12345].chd"
+        dest.parent.mkdir(parents=True)
+        dest.write_bytes(b"fixture")
+        ids.remember(self.out,dest,source)
+        key = ids.receipt_id(dest)
+        trace = self.out/"correspondances"/(key+".json")
+        record = json.loads(trace.read_bytes())
+        self.assertEqual(record["output_sha256"], r.sha([dest]))
+        with patch.object(ids.nt,"filehash",wraps=ids.nt.filehash) as digest:
+            self.assertEqual(ids.previous_copy(source,self.out)["source_game_key"],source["game_key"])
+            self.assertEqual(digest.call_count,1)
+        with self.assertRaises(InterruptedError):
+            ids.previous_copy(source,self.out,stop=lambda:True)
+        stamp = dest.stat()
+        dest.write_bytes(b"Fixture")
+        os.utime(dest,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
+        self.assertEqual(key,ids.receipt_id(dest))
+        self.assertIsNone(ids.previous_copy(source,self.out))
+        self.assertNotIn("source_game_key",ids.game("ps2",dest.name,dest.parent,out=self.out))
+        self.assertEqual(dest.read_bytes(),b"Fixture")
+        record.pop("output_sha256")
+        trace.write_text(json.dumps(record),encoding="utf-8")
+        self.assertIsNone(ids.previous_copy(source,self.out))
+
     def test_trace_invalid_json_or_serial(self):
         dest = self.file("Démo.chd", b"test")
         trace = self.out/"correspondances"/(ids.receipt_id(dest)+".json")

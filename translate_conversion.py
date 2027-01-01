@@ -70,7 +70,9 @@ _CONVERSION = {
     "Annulé.": "Cancelled.",
     "\nAnnulé.": "\nCancelled.",
     "Conversion annulée": "Conversion cancelled",
-    "Sortie existante conservée (non revérifiée).": "Existing output kept without rechecking it.",
+    "Sortie existante vérifiée avec les sources.": "Existing output verified against the sources.",
+    "Sortie modifiée pendant la vérification.": "Output changed during verification.",
+    "WUA différent de la copie vérifiée.": "WUA differs from the verified copy.",
     "Source modifiée depuis l'audit.": "The source has changed since the audit.",
     "Descripteur ou pistes modifiés depuis l'audit.": "The descriptor or tracks have changed since the audit.",
     "Prévoir jusqu'à deux fois la taille du jeu + 256 Mio.": "Allow up to twice the game size plus 256 MiB.",
@@ -224,6 +226,10 @@ _PATTERN = (
 def _message(text: str) -> str:
     if text in _FIXED:
         return _FIXED[text]
+    if text.startswith("Réutilisation refusée — "):
+        return "Reuse refused — " + _message(text.removeprefix("Réutilisation refusée — "))
+    if text.startswith("Résidu temporaire ignoré — "):
+        return "Skipped temporary file or folder — " + text.removeprefix("Résidu temporaire ignoré — ")
     for prefix, english in _PREFIX.items():
         if text.startswith(prefix):
             return english + text[len(prefix):]

@@ -74,10 +74,51 @@ class AuditTests(unittest.TestCase):
             self.assertEqual(status,"converti"); self.assertGreater(gain,0)
             target=self.out/"convertis"/e.target
             self.assertEqual(zlib.decompress(target.read_bytes()),original)
-            target.write_bytes(b"existing")
             self.assertEqual(r.convert_one(e,self.root,self.out,{"dolphin":"dummy"},lambda:False,io.StringIO())[0],"existe")
-            self.assertEqual(target.read_bytes(),b"existing")
+            target.write_bytes(zlib.compress(b"another image"))
+            with self.assertRaisesRegex(ValueError,"SHA-256"):
+                r.convert_one(e,self.root,self.out,{"dolphin":"dummy"},lambda:False,io.StringIO())
+            self.assertEqual(zlib.decompress(target.read_bytes()),b"another image")
+            self.assert_clean()
         self.assertEqual(src.read_bytes(),original)
+    def assert_clean(self):
+        for prefix in (".retroid-*",".rp6-work-*"):
+            self.assertFalse(list(self.out.rglob(prefix)))
+
+    def test_cancel_during_conversion(self):
+        src=self.gc()
+        e=r.scan(self.root)[0][0]
+        def abort(cmd,log,stop):
+            target=Path(cmd[cmd.index("-o")+1])
+            target.write_bytes(b"unfinished")
+            self.assertNotIn("convertis",target.parts)
+            raise InterruptedError()
+        with patch.object(r,"check_converter"), patch.object(r,"run",side_effect=abort):
+            row,=r.execute(self.root,self.out,[e],{"dolphin":"dummy"},say=lambda _:None)
+        self.assertEqual(row[2],"annule")
+        self.assertFalse((self.out/"convertis"/e.target).exists())
+        self.assertTrue(src.exists())
+        self.assert_clean()
+
+    def test_work_files_are_never_games(self):
+        for folder in (".retroid-legacy", ".rp6-work-old"):
+            self.gc("GameCube/"+folder+"/restored.iso")
+        self.file("GameCube/.rp6-legacy.part",b"incomplete")
+        entries, warnings = r.scan(self.root)
+        self.assertFalse(entries)
+        self.assertEqual(len(warnings),3)
+
+    def test_refuse_racing_destination(self):
+        self.gc()
+        entry=r.scan(self.root)[0][0]
+        other=self.file("other",b"own")
+        dest=self.out/"convertis"/entry.target
+        dest.parent.mkdir(parents=True)
+        dest.write_bytes(b"new")
+        with self.assertRaisesRegex(ValueError,"entre-temps"):
+            r.publish(entry,other,dest,"verified",lambda:False)
+        self.assertEqual(dest.read_bytes(),b"new")
+
     def test_mismatch_unpublished(self):
         src=self.gc(); original=src.read_bytes(); e=r.scan(self.root)[0][0]
         def bad(cmd,log,stop):
@@ -133,6 +174,41 @@ class AuditTests(unittest.TestCase):
         self.assertTrue((self.out / "convertis" / entry.target).is_file())
         print("Verified CUE geometry and both restored track SHA-256 values", before[1:])
 
+    @unittest.skipUnless(os.environ.get("CHDMAN_TEST"), "Real chdman path not provided")
+    def test_refuse_existing_corrupt_chd(self):
+        cue = self.cue()
+        track = cue.with_suffix(".bin")
+        track.write_bytes(b"\x07" * (2352 * 300))
+        source = r.sha([cue,track])
+        e = self.entries()[str(cue.relative_to(self.root))]
+        dest = self.out / "convertis" / e.target
+        def convert(expected):
+            logs = set(self.out.glob("conversion-*.log"))
+            row, = r.execute(self.root,self.out,[e],{"chdman":os.environ["CHDMAN_TEST"]},limit=1)
+            log, = set(self.out.glob("conversion-*.log")) - logs
+            content = log.read_text(encoding="utf-8",errors="replace")
+            print(content)
+            self.assertIn(" verify ",content)
+            if expected != "converti": self.assertNotIn(" createcd ",content)
+            self.assertEqual(row[2],expected,row)
+            if expected == "existe": self.assertEqual(row[3],0)
+            self.assert_clean()
+            return row
+        convert("converti")
+        valid = dest.read_bytes()
+        convert("existe")
+        self.assertEqual(dest.read_bytes(),valid)
+        # Flip a header byte, preserving size and modification time.
+        stamp = dest.stat()
+        broken = bytes([valid[0]^1]) + valid[1:]
+        dest.write_bytes(broken)
+        os.utime(dest,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
+        print("Existing CHD header corrupted, length unchanged",len(broken))
+        self.assertIn("Réutilisation refusée",convert("erreur")[4])
+        self.assertEqual(dest.read_bytes(),broken)
+        self.assertEqual(r.sha([cue,track]),source)
+        print("Refused corrupted CHD. No overwrite, source unchanged, no temporary residue.")
+
     @unittest.skipUnless(os.environ.get("CHDMAN_OLD_TEST"), "Set CHDMAN_OLD_TEST to chdman 0.264")
     def test_chdman_too_old(self):
         cue = self.cue()
@@ -186,6 +262,10 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(original, r.sha([src]))
         converted = self.out / "convertis" / e.target
         print(key, note, "source SHA-256", original, "output SHA-256", r.sha([converted]))
+        with log_path.open("w",encoding="utf-8") as log:
+            row = r.convert_one(e,self.root,self.out,{key: os.environ[var]},lambda:False,log)
+        self.assertEqual(row[:2],("existe",0))
+        self.assert_clean()
 
     @unittest.skipUnless(os.environ.get("DOLPHIN_TEST"), "Real DolphinTool path not provided")
     def test_real_rvz(self):

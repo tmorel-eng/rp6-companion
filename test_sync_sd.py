@@ -31,6 +31,14 @@ class SyncTests(unittest.TestCase):
     def replacing(self):
         return sd.plan(self.pc, self.card, replace=True, backup=self.backup)
 
+    def test_skip_temporary_conversion_data(self):
+        for name in (".retroid-old", ".rp6-work-running"):
+            (self.pc/name).mkdir()
+            (self.pc/name/"restore.iso").write_bytes(b"ignore")
+        (self.pc/"Game"/".rp6-incomplete.part").write_bytes(b"ignore")
+        result = sd.plan(self.pc,self.card)
+        self.assertCountEqual([f.action for f in result.files],["copy","copy","same","conflict"])
+
     def test_preview_copy_keeps_conflicts_and_card_only_data(self):
         preview = sd.plan(self.pc, self.card)
         self.assertCountEqual([f.action for f in preview.files], ["copy", "copy", "same", "conflict"])

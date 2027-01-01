@@ -110,9 +110,10 @@ def remember(out,path,game):
     r.safe_output(out,target)
     target.parent.mkdir(parents=True,exist_ok=True)
     data={k:game.get(k) for k in ("system","gid","revision","title","path","game_key","identity")}
+    data["output_sha256"]=nt.filehash(nt.checked(path,path.parent),lambda:False)
     with target.open("x",encoding="utf-8") as file: json.dump(data,file,ensure_ascii=False)
 
-def receipt(out,path):
+def receipt(out,path,stop=lambda:False):
     try:
         p=out/"correspondances"/(receipt_id(path)+".json")
         if nt.checked(p,out).stat().st_size>8192: return {}
@@ -125,7 +126,12 @@ def receipt(out,path):
         if d.get("gid")!=normalize(d["system"],d.get("gid")) or is_extra(d["system"],d["gid"]): return {}
         rev=d.get("revision")
         if rev is not None and (type(rev) is not int or not 0<=rev<=255): return {}
+        # A filename, length and timestamp locate a receipt, but cannot prove integrity.
+        digest=d.get("output_sha256")
+        if not isinstance(digest,str) or not re.fullmatch("[a-f0-9]{64}",digest): return {}
+        if nt.filehash(nt.checked(path,path.parent),stop)!=digest: return {}
         return d
+    except InterruptedError: raise
     except (OSError,ValueError,TypeError,RecursionError): return {}
 
 def is_extra(system,gid):
@@ -162,7 +168,7 @@ def comparisons(rows):
         if any(original.get(k)!=row.get(k) for k in ("system","gid","revision")): continue
         yield i,j
 
-def game(system,path,root=None,entry=None,out=None):
+def game(system,path,root=None,entry=None,out=None,*,stop=lambda:False,_checked_receipt=None):
     """Avec root=None, index de noms uniquement. Ne jamais ouvrir un chemin tiré d'un rapport."""
     import retroid_audit as r
     path=str(path).replace("\\","/")
@@ -198,7 +204,8 @@ def game(system,path,root=None,entry=None,out=None):
         ext=".dossier"
     elif src is not None:
         try:
-            ref=receipt(out,src) if out and ext in {".cso",".rvz",".wua",".wux",".nsz",".xcz",".chd"} else {}
+            if out and ext in {".cso",".rvz",".wua",".wux",".nsz",".xcz",".chd"}:
+                ref=_checked_receipt if _checked_receipt is not None else receipt(out,src,stop)
             if ext==".cue" and entry and entry.refs: src=nt.checked(root/entry.refs[0],root)
             detected,gid,rev,internal_title=read_meta(src,system)
             if gid: identity="Métadonnées"
@@ -210,6 +217,7 @@ def game(system,path,root=None,entry=None,out=None):
             if shown.name.upper()=="PARAM.SFO":
                 title=internal_title or shown.parent.name
                 ext=".dossier"
+        except InterruptedError: raise
         except (OSError,ValueError,TypeError,IndexError,struct.error,OverflowError):
             ref={}
             notes.append("Métadonnées internes inaccessibles ou non reconnues.")
@@ -252,7 +260,7 @@ def game(system,path,root=None,entry=None,out=None):
     return result
 
 
-def previous_copy(original,out,wua_target=""):
+def previous_copy(original,out,wua_target="",stop=lambda:False):
     """Cherche une sortie déjà vérifiée à son emplacement prévu, sans parcourir le dossier."""
     if original["kind"] or original.get("source_game_key"): return
     target=original["proposed"] or wua_target
@@ -265,9 +273,11 @@ def previous_copy(original,out,wua_target=""):
     folder=out/"convertis"
     try:
         dest=nt.checked(folder/target,out)
-        saved=receipt(out,dest)
+        saved=receipt(out,dest,stop)
         if saved.get("game_key")!=original["game_key"] or saved.get("system")!=original["system"]: return
-        copy=game(original["system"],target,folder,out=out)
+        # Reuse this check within this call only to avoid hashing large files twice.
+        copy=game(original["system"],target,folder,out=out,_checked_receipt=saved)
+    except InterruptedError: raise
     except (ValueError,OSError): return
     if copy.get("source_game_key")==original["game_key"] or (not saved.get("gid") and not copy["kind"]):
         copy["notes"].append("Copie retrouvée dans les résultats. Vérifier séparément son fonctionnement en jeu.")
@@ -287,7 +297,7 @@ def entries(r,es,root,out,stop):
         if e.status in {"interne","piste"}: continue
         if not e.titles and (p.suffix.lower() not in accepted or p.suffix.lower() in {".rap",".rif",".sub",".exe",".mdf",".elf"}): continue
         if p.suffix.lower()==".bin" and e.system not in {"ps1","ps2","md","saturn","segacd","pcecd"}: continue
-        original=game(e.system,e.path,root,e,out)
+        original=game(e.system,e.path,root,e,out,stop=stop)
         result.append(original)
         if root is not None and out is not None:
             wua_target=""
@@ -296,6 +306,6 @@ def entries(r,es,root,out,stop):
                 base=p.parent.parent
                 label=base.name or root.name or "WiiU"
                 wua_target=str(base.parent/f"{label} [{original['gid'].lower()}].wua")
-            copy=previous_copy(original,out,wua_target)
+            copy=previous_copy(original,out,wua_target,stop)
             if copy: result.append(copy)
     return result

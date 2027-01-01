@@ -101,12 +101,17 @@ def textfile(p):
     b=p.read_bytes()
     try: return b.decode("utf-8-sig")
     except UnicodeDecodeError: return b.decode("cp1252")
+def temporary_name(name):
+    name=name.casefold()
+    return name.startswith((".retroid-", ".rp6-work-")) or (name.startswith(".rp6-") and name.endswith(".part"))
+
 def reference(base,name,root):
     # Les descripteurs provenant de Windows utilisent souvent des antislashs.
     name=name.replace("\\","/")
     if Path(name).is_absolute() or re.match(r"^[A-Za-z]:",name): raise ValueError("Référence absolue non autorisée")
     p=base / name
     if not inside(p.resolve(),root) or not p.is_file(): raise ValueError("Piste absente ou hors source : "+name)
+    if any(temporary_name(q) for q in p.resolve().relative_to(root).parts): raise ValueError("Piste absente ou hors source : "+name)
     if any(linked(q) for q in (p,*p.parents) if inside(q,root)): raise ValueError("Lien interdit : "+name)
     return p.resolve()
 def descriptor(p,root):
@@ -166,8 +171,12 @@ def scan(root, stop=lambda:False, say=lambda s:None, ps2=False, duplicates=False
     root=Path(root).resolve(); files=[]; warnings=[]
     for dp,dirs,names in os.walk(root,followlinks=False,onerror=lambda e:warnings.append(str(e))):
         if stop(): raise InterruptedError("Audit annulé")
-        folder=Path(dp); dirs[:]=sorted([d for d in dirs if not linked(folder/d)])
+        folder=Path(dp)
+        for name in (*dirs,*names):
+            if temporary_name(name): warnings.append("Résidu temporaire ignoré — "+str((folder/name).relative_to(root)))
+        dirs[:]=sorted(d for d in dirs if not temporary_name(d) and not linked(folder/d))
         for n in sorted(names):
+            if temporary_name(n): continue
             p=folder/n
             try:
                 if linked(p) or not stat.S_ISREG(p.stat().st_mode): continue
@@ -433,46 +442,67 @@ def run(cmd,log,stop,cwd=None,private=False):
             try: proc.wait(timeout=5)
             except subprocess.TimeoutExpired: proc.kill(); proc.wait()
 
+def existing_digest(dest, out, stop):
+    # Only an ordinary file under the selected output root can be reused.
+    checked = nt.checked(dest, out)
+    if not checked.stat().st_size:
+        raise ValueError("Sortie manquante ou vide.")
+    return sha([checked], stop)
+
+def rechecked(dest, out, digest, stop):
+    if existing_digest(dest, out, stop) != digest:
+        raise ValueError("Sortie modifiée pendant la vérification.")
+    return "existe", 0, "Sortie existante vérifiée avec les sources."
+
 def convert_one(e,root,out,tools,stop,log):
     root=Path(root).resolve(); out=Path(out).resolve()
     src=root/e.path; dest=out/"convertis"/e.target
     safe_output(out,dest)
-    if dest.exists(): return "existe",0,"Sortie existante conservée (non revérifiée)."
+    if not inside(dest.resolve(), out/"convertis") or any(temporary_name(q) for q in Path(e.target).parts):
+        raise ValueError("Destination hors dossier de sortie.")
+    if stop(): raise InterruptedError("Annulé")
     if not inside(src.resolve(),root) or any(linked(q) for q in (src,*src.parents) if inside(q,root)) or not src.is_file() or src.stat().st_size!=e.size: raise ValueError("Source modifiée depuis l'audit.")
     if e.refs:
         current=descriptor(src,root)
         if [str(q.relative_to(root)) for q in current]!=e.refs or src.stat().st_size+sum(q.stat().st_size for q in current)!=e.bundle_bytes: raise ValueError("Descripteur ou pistes modifiés depuis l'audit.")
     if e.method in nt.NINTENDO:
-        return convert_nintendo(e,root,src,dest,tools,stop,log)
+        return convert_nintendo(e,root,src,dest,tools,stop,log,out)
     k={"rvz":"dolphin","cso":"maxcso","cd":"chdman","gdi":"chdman","ps2dvd":"chdman"}[e.method]
     tool=tools.get(k)
     if not tool: return "outil absent",0,k
     check_converter(k,tool,log)
     dest.parent.mkdir(parents=True,exist_ok=True)
-    # Espace conservateur : résultat + image restaurée + marge. Pas de suppression d'originaux.
-    if shutil.disk_usage(dest.parent).free < 2*e.effective()+256*1024**2: return "espace insuffisant",0,"Prévoir jusqu'à deux fois la taille du jeu + 256 Mio."
-    with tempfile.TemporaryDirectory(prefix=".retroid-",dir=dest.parent) as temp:
-        t=Path(temp); result=t/("result"+dest.suffix); restored=t/"restore.iso"
+    previous = existing_digest(dest, out, stop) if dest.exists() else None
+    # Keep temporary material outside the tree that can be copied to the console.
+    if shutil.disk_usage(out).free < (1 if previous else 2)*e.effective()+256*1024**2: return "espace insuffisant",0,"Prévoir jusqu'à deux fois la taille du jeu + 256 Mio."
+    with tempfile.TemporaryDirectory(prefix=".rp6-work-",dir=out) as temp:
+        t=Path(temp)
+        result=dest if previous else t/("result"+dest.suffix)
+        restored=t/"restore.iso"
         source_paths=[src,*[root/p for p in e.refs]]
         before=sha(source_paths,stop)
         if e.method=="rvz":
-            run([tool,"convert","-u",t/"dolphin-user","-i",src,"-o",result,"-f","rvz","-b","131072","-c","zstd","-l","5"],log,stop)
+            if not previous:
+                run([tool,"convert","-u",t/"dolphin-user","-i",src,"-o",result,"-f","rvz","-b","131072","-c","zstd","-l","5"],log,stop)
             run([tool,"convert","-u",t/"dolphin-user","-i",result,"-o",restored,"-f","iso"],log,stop)
             if sha([restored],stop)!=before: raise ValueError("ISO restaurée différente (SHA-256)")
             verification="SHA-256 ISO identique"
         elif e.method=="cso":
-            run([tool,"--format=cso1","--block=2048",src,"-o",result],log,stop)
+            if not previous:
+                run([tool,"--format=cso1","--block=2048",src,"-o",result],log,stop)
             run([tool,"--decompress",result,"-o",restored],log,stop)
             if sha([restored],stop)!=before: raise ValueError("ISO restaurée différente (SHA-256)")
             verification="SHA-256 ISO identique"
         elif e.method=="ps2dvd":
-            run([tool,"createdvd","-c","zlib","-i",src,"-o",result],log,stop)
+            if not previous:
+                run([tool,"createdvd","-c","zlib","-i",src,"-o",result],log,stop)
             run([tool,"verify","-i",result],log,stop)
             run([tool,"extractdvd","-i",result,"-o",restored],log,stop)
             if sha([restored],stop)!=before: raise ValueError("ISO restaurée différente (SHA-256)")
             verification="CHD verify + SHA-256 ISO identique ; essai NetherSX2 requis"
         else:
-            run([tool,"createcd","-c","cdlz,cdzl,cdfl","-i",src,"-o",result],log,stop)
+            if not previous:
+                run([tool,"createcd","-c","cdlz,cdzl,cdfl","-i",src,"-o",result],log,stop)
             run([tool,"verify","-i",result],log,stop)
             desc=t/("restore.gdi" if e.method=="gdi" else "restore.cue")
             args=[tool,"extractcd","-i",result,"-o",desc]
@@ -492,9 +522,12 @@ def convert_one(e,root,out,tools,stop,log):
             verification="CHD verify + SHA-256 de chaque piste + géométrie CUE/GDI identiques (noms de fichiers exclus)"
         if not result.is_file() or not result.stat().st_size: raise ValueError("Sortie manquante ou vide.")
         if sha(source_paths,stop)!=before: raise ValueError("Sources modifiées pendant conversion.")
+        if previous:
+            print(verification, file=log)
+            return rechecked(dest, out, previous, stop)
         return publish(e,result,dest,verification,stop)
 
-def convert_nintendo(e,root,src,dest,tools,stop,log):
+def convert_nintendo(e,root,src,dest,tools,stop,log,out):
     kind=e.method
     if kind in {"nsz","xcz"}: raise ValueError(nt.SWITCH_PAUSED)
     required={"wua":"zarchive","wux":None}[kind]
@@ -503,12 +536,18 @@ def convert_nintendo(e,root,src,dest,tools,stop,log):
     if tool: tool=str(Path(tool).resolve())
     if required=="zarchive": check_converter(required,tool,log)
     dest.parent.mkdir(parents=True,exist_ok=True)
+    previous = existing_digest(dest, out, stop) if dest.exists() else None
+    if previous and kind=="wux":
+        source = nt.filehash(src,stop)
+        if nt.verify_wux(dest,e.size,stop)!=source or nt.filehash(src,stop)!=source:
+            raise ValueError("La relecture du disque WUX diffère de la source WUD")
+        return rechecked(dest, out, previous, stop)
     capacity=nt.SIZES[kind]*e.effective()+512*1024**2
-    if shutil.disk_usage(dest.parent).free<capacity:
+    if shutil.disk_usage(out).free<capacity:
         return "espace insuffisant",0,"Espace libre requis "+gib(capacity)
     def call(args,where):
         run(args,log,stop,cwd=where)
-    with tempfile.TemporaryDirectory(prefix=".retroid-",dir=dest.parent) as temp:
+    with tempfile.TemporaryDirectory(prefix=".rp6-work-",dir=out) as temp:
         t=Path(temp).resolve()
         result=t/("result"+dest.suffix)
         if kind=="wua":
@@ -518,6 +557,12 @@ def convert_nintendo(e,root,src,dest,tools,stop,log):
             verification=nt.make_wux(src,result,stop)
         nt.checked(result,t)
         if not result.stat().st_size: raise ValueError("Résultat vide")
+        if previous:
+            # Never unpack an unknown WUA. Compare it with a fresh, verified
+            # archive. Different encodings are conservatively rejected.
+            if sha([result],stop)!=previous:
+                raise ValueError("WUA différent de la copie vérifiée.")
+            return rechecked(dest, out, previous, stop)
         return publish(e,result,dest,verification,stop)
 
 def publish(e,result,dest,verification,stop):
@@ -527,12 +572,12 @@ def publish(e,result,dest,verification,stop):
     if stop(): raise InterruptedError("Annulé")
     try:
         os.link(result,dest)
-    except FileExistsError: return "existe",0,"Destination créée entre-temps."
+    except FileExistsError as exc: raise ValueError("Destination créée entre-temps.") from exc
     except OSError:
         if os.name=="nt":
             # Sur un même volume Windows, rename échoue si le nom existe déjà.
             try: os.rename(result,dest)
-            except FileExistsError: return "existe",0,"Destination créée entre-temps"
+            except FileExistsError as exc: raise ValueError("Destination créée entre-temps.") from exc
             return "converti",e.effective()-n,verification
         created=False
         try:
@@ -541,7 +586,7 @@ def publish(e,result,dest,verification,stop):
                 with result.open("rb") as inp:
                     shutil.copyfileobj(inp,f,4*1024*1024)
             if sha([dest],stop)!=sha([result],stop): raise ValueError("Copie de sortie différente")
-        except FileExistsError: return "existe",0,"Destination créée entre-temps."
+        except FileExistsError as exc: raise ValueError("Destination créée entre-temps.") from exc
         except BaseException:
             if created: dest.unlink(missing_ok=True)
             raise
@@ -550,7 +595,16 @@ def publish(e,result,dest,verification,stop):
 def execute(root,out,entries,tools,stop=lambda:False,say=print,limit=0):
     root,out=check_roots(root,out); out.mkdir(parents=True,exist_ok=True)
     jobs=[e for e in entries if e.method and e.status=="auto"]
-    if limit: jobs=[e for e in jobs if not (out/"convertis"/e.target).exists()][:limit]
+    if limit:
+        # The limit bounds new work. It must not bypass existing output checks.
+        selected=[]
+        for job in jobs:
+            if (out/"convertis"/job.target).exists():
+                selected.append(job)
+            elif limit > 0:
+                selected.append(job)
+                limit-=1
+        jobs=selected
     tag=time.strftime("%Y%m%d-%H%M%S")+"-"+uuid.uuid4().hex[:6]
     logfile=out/f"conversion-{tag}.log"; resultfile=out/f"conversion-{tag}.csv"; results=[]
     with logfile.open("w",encoding="utf-8") as log, resultfile.open("w",encoding="utf-8-sig",newline="") as f:
@@ -558,9 +612,13 @@ def execute(root,out,entries,tools,stop=lambda:False,say=print,limit=0):
         for i,e in enumerate(jobs,1):
             if stop(): break
             say(f"[{i}/{len(jobs)}] {e.path}")
+            existed=(out/"convertis"/e.target).exists()
             try: status,gain,note=convert_one(e,root,out,tools,stop,log)
             except InterruptedError: status,gain,note="annule",0,"Annulation : original intact."
-            except Exception as exc: status,gain,note="erreur",0,str(exc)
+            except Exception as exc:
+                status,gain,note="erreur",0,str(exc)
+                if existed: note="Réutilisation refusée — "+note
+                print(note,file=log,flush=True)
             row=[e.path,e.target,status,gain,note]
             w.writerow([csvsafe(x) for x in row]); f.flush(); results.append(row)
             say(f"  {status} — {gib(gain)} — {note}")

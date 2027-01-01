@@ -186,9 +186,11 @@ def _digest(path, stop, output=None):
 
 
 def _files(folder, device, stop):
+    from retroid_audit import temporary_name
     seen = set()
     for path in sorted(folder.iterdir(), key=lambda p: p.name):
         _cancel(stop)
+        if temporary_name(path.name): continue
         _check_name(path.name)
         key = _key(path.name)
         if key in seen:
