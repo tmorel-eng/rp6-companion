@@ -29,4 +29,8 @@ Prepare a game library for the **Retroid Pocket 6 with 8 GB of RAM**. Review set
 
 ## Privacy and project status
 
-Scanning works offline. Optional Dolphin profile lookups send game IDs to GitHub. Keep reports, local paths and notes private. Use only your own authorized game copies. No games, BIOS images, firmware, drivers, keys or licenses are provided. This project is independent of the device manufacturer and emulator teams. The owner has yet to select a code license.
+Scanning works offline. Optional Dolphin profile lookups send game IDs to GitHub. Keep reports, local paths and notes private. Use only your own authorized game copies. No games, BIOS images, firmware, drivers, keys or game licenses are provided. This project is independent of the device manufacturer and emulator teams.
+
+## License
+
+RP6 Companion's original code and documentation are available under the [MIT License](LICENSE). Files with their own license notices retain those terms. Third-party tools, emulators, and external data remain subject to their respective licenses.
