@@ -94,6 +94,9 @@ class Cases(unittest.TestCase):
         row,=self.runjobs(zarchive=os.environ["ZARCHIVE_TEST"])
         self.assertEqual(row[2],"converti",row)
         self.assertIn("15 fichiers",row[4])
+        for log in self.out.glob("conversion-*.log"):
+            print(log.read_text(encoding="utf-8", errors="replace"))
+        print(row[4], "WUA SHA-256", r.sha([self.out / "convertis" / row[1]]))
     def test_wux(self):
         src=self.file("WiiU/Game.wud",wud())
         row,=self.runjobs()
@@ -122,27 +125,26 @@ class Cases(unittest.TestCase):
         with self.assertRaises(ValueError): nt.inspect_switch(p)
         p.write_bytes(container({"foo.ncz":block().replace(b"NCZBLOCK",b"NCZ_XXXX")}))
         with self.assertRaises(ValueError): nt.inspect_switch(p)
-    def switch_flow(self,fmt="nsp",corrupt=False):
-        wrap,ext=(cart,"xcz") if fmt=="xci" else (container,"nsz")
-        data=wrap({"title.nca":b"\0"*99999})
-        source=self.file("Switch/Base."+fmt,data)
-        self.assertFalse(any(e.method for e in r.scan(self.root)[0]))
-        def fake(cmd,log,stop,cwd,private):
-            self.assertTrue(private)
-            target=Path(cmd[cmd.index("--output")+1])
-            if "-C" in cmd:
-                self.assertTrue({"--block","--verify","--keep"}.issubset(cmd))
-                (target/("input."+ext)).write_bytes(wrap({"title.ncz":block()}))
-            else:
-                (target/("input."+fmt)).write_bytes(data[:-1]+b"z" if corrupt else data)
-        with patch.object(r,"run",side_effect=fake):
-            row,=self.runjobs(nsz="simule")
-        self.assertEqual(row[2],"erreur" if corrupt else "converti",row)
-        self.assertEqual((self.out/"convertis"/row[1]).exists(),not corrupt)
-        self.assertEqual(source.read_bytes(),data)
-    def test_switch_nsp(self): self.switch_flow()
-    def test_switch_xci(self): self.switch_flow("xci")
-    def test_switch_corruption(self): self.switch_flow(corrupt=True)
+    def test_switch_audit_only(self):
+        for fmt, wrap in (("xci", cart), ("nsp", container)):
+            data=wrap({"title.nca":b"\0"*99999})
+            src=self.file("Switch/Base."+fmt,data)
+            entries = r.scan(self.root,switch=True)[0]
+            entry = next(e for e in entries if Path(e.path).suffix == "."+fmt)
+            self.assertFalse(entry.method)
+            self.assertIn("suspendue",entry.note)
+            self.assertEqual(src.read_bytes(),data)
+            # Old job descriptions must not reactivate the converter.
+            entry.method = "nsz" if fmt == "nsp" else "xcz"
+            entry.target = "Switch/Base." + entry.method
+            entry.status = "auto"
+            with patch.object(r, "run") as process:
+                row, = r.execute(self.root,self.out,[entry],{"nsz":"stale"},say=lambda _:None)
+                self.assertEqual(row[2],"erreur")
+                self.assertIn("suspendue",row[4])
+                process.assert_not_called()
+            self.assertFalse((self.out/"convertis").exists())
+
     def test_shortcut(self):
         p=lib.shortcut(r,self.out,"Exemple","NPUB12344")
         self.assertEqual(p.read_bytes(),b"NPUB12344")

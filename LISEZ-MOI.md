@@ -169,7 +169,7 @@ Les services contactés voient l’adresse IP. Les références téléchargées 
 
 ## Convertir une copie
 
-Choisir les outils tiers nécessaires dans **Utilitaires**. Ils ne sont pas inclus. Activer les options souhaitées avant l’audit, notamment pour la Wii U, la Switch ou la PS2.
+Choisir les outils tiers nécessaires dans **Utilitaires**. Ils ne sont pas inclus. Activer les options souhaitées avant l’audit, notamment pour la Wii U ou la PS2.
 
 Chaque conversion vérifie son outil avant d’écrire le résultat. Utiliser chdman 0.265 ou plus récent et maxcso 1.13.0 ou plus récent. Pour les outils sans commande de version, utiliser les éditions vérifiées de [Dolphin 2612 x64](https://dl.dolphin-emu.org/releases/2612/dolphin-2612-x64.7z) et [ZArchive 0.1.2](https://github.com/Exzap/ZArchive/releases/tag/v0.1.2). Conserver les autres fichiers de l’archive avec DolphinTool. Les autres éditions, même plus récentes, peuvent être refusées. L’audit fonctionne sans ces outils.
 
@@ -179,9 +179,9 @@ Chaque conversion vérifie son outil avant d’écrire le résultat. Utiliser ch
 | PSP, ISO | CSO v1 avec [maxcso](https://github.com/unknownbrackets/maxcso/releases) |
 | CD en CUE binaire compatible, Dreamcast GDI ou DVD PS2 admissible | CHD avec [chdman](https://www.mamedev.org/release.html) |
 | Wii U, dossiers complets ou disque WUD | WUA avec [ZArchive](https://github.com/Exzap/ZArchive/releases) ou WUX intégré |
-| Switch de première génération, NSP ou XCI | NSZ ou XCZ par blocs avec [NSZ](https://github.com/nicoboss/nsz/releases), expérimental |
+| Switch de première génération, NSP ou XCI | Audit uniquement. Conversion NSZ/XCZ suspendue en attente de tests réels. |
 
-Pour la Wii U, vérifier les associations entre jeu, mises à jour et DLC avec les dossiers `code`, `content` et `meta`. Pour la Switch, isoler les jeux de base, exclure toute Switch 2 et vérifier le support du format dans la version d’Eden utilisée. La détection des compléments est partielle. PS3, Switch 2, Vita et Xbox restent dans leur format d’origine.
+Pour la Wii U, vérifier les associations entre jeu, mises à jour et DLC avec les dossiers `code`, `content` et `meta`. PS3, Switch, Switch 2, Vita et Xbox restent dans leur format d’origine.
 
 Commencer par **Convertir la ligne**. Prévoir jusqu’à deux fois la taille du jeu plus 512 Mio libres. La restauration de contrôle compare les données selon le format, par disque, piste ou fichier. Seules les sorties vérifiées et plus petites sont publiées dans `convertis`. Une sortie existante est laissée en place sans nouvelle vérification. Examiner `conversion-*.csv`, tester la copie sur la Retroid puis, si concluant, utiliser **Convertir le lot filtré**.
 

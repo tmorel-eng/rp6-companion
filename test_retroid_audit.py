@@ -171,6 +171,72 @@ class AuditTests(unittest.TestCase):
             with self.subTest(key=key):
                 r.check_converter(key, os.environ[key.upper() + "_TEST"], sys.stdout)
 
+    def check_real_iso(self, src, key, var, method):
+        original = r.sha([src])
+        e = self.entries()[str(src.relative_to(self.root))]
+        self.assertEqual(e.method, method)
+        log_path = self.out.parent / "conversion.log"
+        try:
+            with log_path.open("w", encoding="utf-8") as log:
+                status, gain, note = r.convert_one(e, self.root, self.out, {key: os.environ[var]}, lambda: False, log)
+        finally:
+            print(log_path.read_text(encoding="utf-8", errors="replace"))
+        self.assertEqual(status, "converti", note)
+        self.assertGreater(gain, 0)
+        self.assertEqual(original, r.sha([src]))
+        converted = self.out / "convertis" / e.target
+        print(key, note, "source SHA-256", original, "output SHA-256", r.sha([converted]))
+
+    @unittest.skipUnless(os.environ.get("DOLPHIN_TEST"), "Real DolphinTool path not provided")
+    def test_real_rvz(self):
+        image = bytearray(2 * 1024 * 1024)
+        image[:6] = b"GTEST1"
+        image[28:32] = bytes.fromhex("c2339f3d")
+        image[-16:] = bytes(range(16))
+        src = self.file("GameCube/Test image.iso", image)
+        self.check_real_iso(src, "dolphin", "DOLPHIN_TEST", "rvz")
+
+    @unittest.skipUnless(os.environ.get("MAXCSO_TEST"), "Real maxcso path not provided")
+    def test_real_cso(self):
+        src = self.psp()
+        with src.open("ab") as f:
+            f.write(bytes(range(256)) * 1024)
+        self.check_real_iso(src, "maxcso", "MAXCSO_TEST", "cso")
+
+    @unittest.skipUnless(os.environ.get("CHDMAN_TEST"), "Real chdman path not provided")
+    def test_real_dvd(self):
+        # Exercise the DVD command with an aligned small fixture, bypassing only
+        # the 900 MiB eligibility threshold. This does not claim PS2 recognition.
+        src = self.file("PS2/Test.iso", bytes(range(256)) * 8192)
+        original = r.sha([src])
+        e = r.Entry("PS2/Test.iso", "ps2", src.stat().st_size, "auto", "ps2dvd", target="PS2/Test.chd")
+        self.check_real_chd(e)
+        self.assertEqual(original, r.sha([src]))
+
+    @unittest.skipUnless(os.environ.get("CHDMAN_TEST"), "Real chdman path not provided")
+    def test_real_single_bin(self):
+        cue = self.cue()
+        cue.with_suffix(".bin").write_bytes(b"\0" * (2352 * 300))
+        self.check_real_chd(self.entries()[str(cue.relative_to(self.root))])
+
+    @unittest.skipUnless(os.environ.get("CHDMAN_TEST"), "Real chdman path not provided")
+    def test_real_gdi(self):
+        tracks = ("1 0 4 2352 track01.bin 0", "2 300 0 2352 track02.raw 0",
+                  "3 45000 4 2352 track03.bin 0")
+        for i, line in enumerate(tracks, 1):
+            self.file("Dreamcast/" + line.split()[4], bytes([i]) * (2352 * 300))
+        gdi = self.file("Dreamcast/Test.gdi", ("3\n" + "\n".join(tracks) + "\n").encode())
+        self.check_real_chd(self.entries()[str(gdi.relative_to(self.root))])
+
+    def check_real_chd(self, e):
+        try:
+            row, = r.execute(self.root, self.out, [e], {"chdman": os.environ["CHDMAN_TEST"]})
+        finally:
+            for log in self.out.glob("conversion-*.log"):
+                print(log.read_text(encoding="utf-8", errors="replace"))
+        self.assertEqual(row[2], "converti", row)
+        print(e.method, "CHD SHA-256", r.sha([self.out / "convertis" / e.target]))
+
     def test_tool_missing(self):
         self.gc(); e=r.scan(self.root)[0][0]
         self.assertEqual(r.convert_one(e,self.root,self.out,{},lambda:False,io.StringIO())[0],"outil absent")

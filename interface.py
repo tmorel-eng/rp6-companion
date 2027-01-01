@@ -194,7 +194,7 @@ def show(r, *, check_output=None):
     def toolset(): return {k:r.find_tool(k,v.get().strip()) for k,v in tools.items()}
     def device(): return usb.Device(r.find_tool("adb",tools["adb"].get().strip()))
     hint(settings,"Laisser vide pour la détection dans tools ou dans le PATH. Indiquer seulement des exécutables de confiance.")
-    for key,name in zip(tools,["CHDMan","DolphinTool","maxcso","ZArchive","NSZ","ADB"]):
+    for key,name in zip(tools,["CHDMan","DolphinTool","maxcso","ZArchive","ADB"]):
         pick(settings,name,tools[key])
     def check_installation(with_usb):
         out=dest()
@@ -367,9 +367,9 @@ def show(r, *, check_output=None):
     btn(line(refs),"Choisir un dossier GameSettings",lambda:gc_data.set(filedialog.askdirectory() or gc_data.get()))
     hint(refs,"Ces choix locaux remplacent les données téléchargées pour la session. Utiliser un fichier de confiance de la version installée, puis Recalculer dans Conseils. Effacer le champ pour revenir au cache.")
     pick(pc,"Dossier de jeux PC",source,True)
-    flags=[tk.BooleanVar() for _ in range(4)]
+    flags=[tk.BooleanVar() for _ in range(3)]
     row=line(pc)
-    for name,var in zip(["PS2 DVD","Repérer les doublons","Wii U (WUA / WUX)","Switch 1 (essai Eden)"],flags):
+    for name,var in zip(["PS2 DVD","Repérer les doublons","Wii U (WUA / WUX)"],flags):
         check(row,name,var)
     hint(pc,"Les conversions Nintendo sont facultatives. Valide chaque format sur la Retroid avant de lancer un lot.")
     jobs=[]

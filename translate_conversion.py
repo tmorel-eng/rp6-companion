@@ -94,7 +94,7 @@ _CONVERSION = {
     "Recommandations par jeu : retroid_audit.py conseils --help": "For per-game advice, run retroid_audit.py advice --help",
     "Limiter les conversions à une console": "Limit conversions to one console",
     "Autoriser WUA et WUX": "Allow WUA and WUX",
-    "Autoriser NSZ et XCZ par blocs": "Allow block-compressed NSZ and XCZ",
+    "Conversion NSZ/XCZ suspendue en attente de tests réels. Audit disponible.": "NSZ/XCZ conversion is paused pending real tests. Auditing is available.",
     "Autoriser plusieurs essais Nintendo après validation sur console": "Allow multiple Nintendo trials after testing on the device",
     "Limiter la conversion à un format Nintendo": "Limit conversions to a single Nintendo format",
     "--limite doit être positive ou nulle": "--limite must be zero or a positive integer",
