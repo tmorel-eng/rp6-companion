@@ -1,0 +1,15 @@
+# Limit the prototype to sources. Keep APKs, signing material and family data private.
+*
+!*/
+!.gitignore
+!/AndroidManifest.xml
+!/res/drawable/icon.xml
+!/src/**/*.java
+!/test/**/*.java
+!/*.sh
+!/*.ps1
+!/*.md
+/out/
+!/robo/pom.xml
+!/robo/run.py
+!/robo/HomeTest.java

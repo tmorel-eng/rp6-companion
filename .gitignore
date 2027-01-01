@@ -56,3 +56,6 @@
 /android/res/drawable/*
 !/android/res/drawable/icon.xml
 !/.github/workflows/converters.yml
+!/kiosk/
+!/KIOSK-WINDOWS.md
+!/.github/workflows/kiosk.yml
