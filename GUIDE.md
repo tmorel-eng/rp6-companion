@@ -1,6 +1,20 @@
-# RP6 Companion 3.4 preview
+# RP6 Companion 3.5 preview
 
 [Guide en français](LISEZ-MOI.md) · [Evidence and limits](SOURCES.md) · [Report a finding](CONTRIBUTING.md)
+
+## Pocket guide and per-game files
+
+Open **Home → Pocket guide** without a console to browse the offline catalog. Use the search box or filter by platform. **Emulators** also works for PSP and 3DS. For a personal list, run **PC scan** or load your games first. Transfer the resulting private `rp6-games.json` to the [Android guide](https://github.com/tmorel-eng/rp6-companion/blob/develop/3.5/android/README.md) or import it in the HTML page. It contains only recognized edition IDs, their platform and a confirmation flag. Check IDs guessed from names. Missing games, unknown editions, extras and conflicts stay out of this list. The desktop library remains complete.
+
+**Home → Emulator presets** prepares local trial files. Choose a goal and read the preview before exporting. Review README.txt in the new output folder. Try one change in the emulator before using any batch. A higher resolution can cost battery life and performance.
+
+| Action | Accepted input and result |
+|---|---|
+| Dolphin by game | Unique, eligible PC disc IDs. New one-setting GameSettings files. Preserve existing per-game fixes. [Eligibility](SOURCES-PROFILES.md) |
+| Open exported INI · PPSSPP | Global `ppsspp.ini` or existing `ULUS01234_ppsspp.ini` style file with game settings and mappings. [Checks](SOURCES-PPSSPP.md) |
+| Open exported INI · Azahar | Official Android 2127.1.1 global `config/config.ini`. Confirm that build first. Skip RF and Citra. [Scope](SOURCES-AZAHAR.md) |
+| Open exported INI · Cemu | Existing user profile with exactly matching lowercase filename. Eight editions support an accurateShaderMul check. [IDs and reasons](SOURCES-SWITCH-WIIU.md) |
+| Pocket guide · Switch | Select the base game ID and check the available options inside the installed Eden version. No exported profile. |
 
 ## Android 13 and 17
 
@@ -21,7 +35,7 @@ Review the [source investigation](SOURCES-LINEAGE.md) and [recovery findings](SO
 | Setup | How to start |
 |---|---|
 | Windows x64, build the EXE locally | Double-click **Construire_Windows.bat** in the extracted source ZIP. Accept the downloads with **Y** or **O**. The builder tests the app and opens the **RP6-Companion** folder. Start **RP6-Companion.exe**. Keep its folder intact. [Local build guide](WINDOWS.md) |
-| Windows x64, completed GitHub build | When the [Windows build](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml) succeeds, sign in and download **RP6-Companion-3.4-dev-Windows-x64.zip**. Extract it and open **RP6-Companion.exe**. |
+| Windows x64, completed GitHub build | When the [Windows build](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml) succeeds, sign in and download **RP6-Companion-3.5-dev-Windows-x64.zip**. Extract it and open **RP6-Companion.exe**. |
 | Windows x64 source ZIP, no Python installed | Extract the whole ZIP and open **Start_Windows.bat** on a current Windows system with Windows PowerShell 5.1 and tar.exe. Agree to the first download with **Y** or **O**. The script checks the SHA-256 from the [pinned Astral manifest](https://github.com/astral-sh/uv/blob/26bb5c78b06c26b55bf29f766eeb5ab703ad0f1d/crates/uv-python-managed/download-metadata.json#L82515-L82516). The archive stays in `%LOCALAPPDATA%\RP6Companion` for offline use. The temporary runtime is removed on normal exit. |
 | Source with Python installed | Use Python 3.10+ with Tcl/Tk. Run `python3 retroid_audit.py` from the extracted folder. On Windows use `py -3 retroid_audit.py` or **Lancer_Retroid.bat**. |
 
@@ -31,8 +45,8 @@ Try **Settings → Demo → Open report** before scanning. The sample library co
 
 ## Set up the emulators once
 
-1. Open **Home → Emulator presets**. The first screen lists common emulator families. **USB inventory** narrows it to apps recognized in a saved device JSON. Choose **Simulation** to preview two fictional files offline.
-2. Select Balanced, Battery or Quality. Open an exported **ppsspp.ini** or **GFX.ini** from the installed build. Review the exact changes. **Export both copies** creates a fresh local folder with the original, a proposed copy and recovery instructions. Keep this folder private.
+1. Open **Home → Emulator presets**. The first screen lists common emulator families. **USB inventory** narrows it to apps recognized in a saved device JSON. Choose **Simulation** to preview five fictional files offline.
+2. Select Balanced, Battery or Quality. Open an exported **ppsspp.ini** or **GFX.ini** from the installed build. Review the exact changes. **Export copies** creates a fresh local folder with the original, a proposed copy and recovery instructions. Keep this folder private.
 3. Back up your settings and saves. Apply the suggested values once in the emulator’s global menu or use its authorized configuration access as explained in the exported README. Test a representative game and a demanding one. Automatic fixes and existing per-game overrides still apply. Keep exceptions for the few games that need them.
 
 [Target values and limits](SOURCES-SETUP.md) · [Dolphin](SOURCES-DOLPHIN.md) · [PPSSPP](SOURCES-PPSSPP.md)
@@ -67,7 +81,7 @@ In **Compare settings → Before / after update**, add three complete linked run
 ## Compare settings
 
 1. Set a single option in your emulator. Start a linked test or a guided USB test. Repeat the same scene for the same duration after the initial compilation. Keep cooling, power mode and capture options consistent.
-2. In **Home → Compare settings**, fill in the scene, actual game version and first setting. Confirm and add the corresponding 3.4 diagnostic JSON files. Repeat for the next setting. Alternate at least three independent runs per setting. The app cannot verify what scene or options you used.
+2. In **Home → Compare settings**, fill in the scene, actual game version and first setting. Confirm and add the corresponding 3.5 diagnostic JSON files. Repeat for the next setting. Alternate at least three independent runs per setting. The app cannot verify what scene or options you used.
 3. The tool rejects mismatched runs, duplicate IDs and inconclusive or incident reports. Review rejected runs separately and rule out unstable settings even if other runs were faster. The comparator ranks the median of Android frame-interval 95th percentiles when all samples qualify. Otherwise it ranks only median peak foreground PSS memory. Android timing can include menus and cannot establish game FPS. Ranges may overlap. Save a private comparison JSON for retesting. No emulator settings are overwritten.
 
 Keep USB reports private. Diagnostics include a stable device matching hash derived from the USB serial, package versions and game labels. The raw serial is omitted. Self-tests and demos use synthetic inputs.
@@ -80,13 +94,16 @@ Choose **Preview**. Matching files and card-only files are untouched. By default
 
 If interrupted, previously completed files remain. Keep backups. Inspect any partial file, preview again and restore originals from the backup folder if necessary. Eject safely. The tool does not move saves out of private emulator folders or synchronize deletions.
 
-## Command line examples for 3.4
+## Command line examples for 3.5
 
 From the source folder with Python installed, run any of the following. Add `--lang fr` for French.
 
 ```text
 python retroid_audit.py presets --demo
 python retroid_audit.py presets --ini ppsspp.ini --goal balanced --export results
+python retroid_audit.py presets --ini ULUS01234_ppsspp.ini --goal battery
+python retroid_audit.py presets --ini 00050000101c9400.ini
+python retroid_audit.py presets --ini config.ini --azahar-2127 --export results
 python retroid_audit.py presets --inventory device-example.json
 python retroid_audit.py optimize --demo --out results
 python retroid_audit.py optimize --out results --goal battery

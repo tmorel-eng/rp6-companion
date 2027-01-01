@@ -110,9 +110,9 @@ def show(parent, lang, folder, r, run, opened, display, stop=lambda: False, goal
     return win
 
 
-def profiles(parent, lang, folder, opened):
+def profiles(parent, lang, folder, opened, cards=()):
     """Separate preview from explicit export. Never apply files to Android."""
-    import presets
+    import presets, dolphin_titles
     from tkinter import messagebox
     from tkinter.scrolledtext import ScrolledText
 
@@ -129,10 +129,8 @@ def profiles(parent, lang, folder, opened):
     box.rowconfigure(2,weight=1)
     width=min(840, parent.winfo_screenwidth()-32)
     win.geometry(f"{width}x{min(620,parent.winfo_screenheight()-90)}")
-    caption = tr("Start with global settings. Game-specific overrides still take priority. "
-                 "Choose a local exported file to preview a change. The installed app remains untouched.",
-                 "Commence par les réglages globaux. Les profils par jeu restent prioritaires. "
-                 "Ouvre une copie exportée pour voir les changements. L’application installée reste intacte.")
+    caption = tr("Open one exported INI for Dolphin, PPSSPP, Azahar or Cemu. For Dolphin per-game files, run a PC scan first. Review changes here before creating local copies.",
+                 "Ouvre une copie INI de Dolphin, PPSSPP, Azahar ou Cemu. Pour les profils Dolphin par jeu, lance d’abord un audit PC. Vérifie les propositions avant de créer les copies locales.")
     ttk.Label(box,text=caption,wraplength=width-45).grid(row=0,sticky="w",pady=6)
     top = ttk.Frame(box)
     top.grid(row=1,sticky="ew",pady=6)
@@ -159,6 +157,10 @@ def profiles(parent, lang, folder, opened):
                 text = module.preview(path,goal,lang)
                 current = (module,path,goal,text)
                 save.configure(state="normal")
+            elif source=="titles":
+                text = dolphin_titles.plan(cards,goal,lang)
+                current = (dolphin_titles,cards,goal,text)
+                save.configure(state="normal")
             elif source=="demo":
                 text = presets.demo(goal,lang)
             else:
@@ -178,7 +180,7 @@ def profiles(parent, lang, folder, opened):
             ini = kind=="ini"
             file = filedialog.askopenfilename(parent=win, initialdir=str(folder),
                     title=tr("Exported settings","Copie exportée") if ini else "device-*.json",
-                    filetypes=[("PPSSPP / Dolphin","*.ini")] if ini else [("JSON","*.json")])
+                    filetypes=[("Dolphin / PPSSPP / Azahar / Cemu","*.ini")] if ini else [("JSON","*.json")])
             if not file:
                 return
         path,source = file,kind
@@ -189,19 +191,24 @@ def profiles(parent, lang, folder, opened):
             return
         module,file,target,expected = current
         try:
+            if module is presets.azahar_profile and not messagebox.askyesno(win.title(),
+                    tr("Is this a global config/config.ini from official Azahar Android 2127.1.1? Skip RF and Citra.",
+                       "Ce config/config.ini global provient-il d’Azahar Android officiel 2127.1.1 ? Exclure RF et Citra."),
+                    parent=win,default="no"):
+                return
             result = module.export(file,folder,target,lang,expected_preview=expected)
-            messagebox.showinfo(win.title(),tr("Two local copies created. Review README.txt before applying.",
-                                 "Deux copies locales créées. Lis README.txt avant toute application.")+"\n"+str(result),parent=win)
+            messagebox.showinfo(win.title(),tr("Local copies created. Review README.txt before applying.",
+                                 "Copies locales créées. Lis README.txt avant toute application.")+"\n"+str(result),parent=win)
             opened(result)
         except (OSError,ValueError) as exc:
             messagebox.showerror(win.title(),str(exc),parent=win)
 
     for name,key in [(tr("All guides","Tous les guides"),"all"),(tr("USB inventory","Inventaire USB"),"inventory"),
-                     (tr("Simulation","Simulation"),"demo")]:
+                     (tr("Simulation","Simulation"),"demo"), (tr("Dolphin by game","Dolphin par jeu"),"titles")]:
         ttk.Button(top,text=name,command=lambda k=key:choose(k)).pack(side="left",padx=(0,6))
-    ttk.Button(bottom,text=tr("Open ppsspp.ini or GFX.ini","Ouvrir ppsspp.ini ou GFX.ini"),
+    ttk.Button(bottom,text=tr("Open exported INI","Ouvrir une copie INI"),
                command=lambda:choose("ini")).pack(side="left",padx=(0,8))
-    save=ttk.Button(bottom,text=tr("Export both copies","Exporter les deux copies"),
+    save=ttk.Button(bottom,text=tr("Export copies","Exporter les copies"),
                     command=export,style="Accent.TButton")
     save.pack(side="left")
     mode.bind("<<ComboboxSelected>>",refresh)

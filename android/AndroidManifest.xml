@@ -1,0 +1,34 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.tmoreleng.rp6companion" android:versionCode="30500" android:versionName="3.5-dev">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+    <queries>
+        <package android:name="org.dolphinemu.dolphinemu"/>
+        <package android:name="org.ppsspp.ppsspp"/>
+        <package android:name="org.ppsspp.ppssppgold"/>
+        <package android:name="org.azahar_emu.azahar"/>
+        <package android:name="io.github.lime3ds.android"/>
+        <package android:name="info.cemu.cemu"/>
+        <package android:name="dev.eden.eden_emulator"/>
+        <package android:name="aenu.aps3e"/>
+        <package android:name="xyz.aethersx2.android"/>
+        <package android:name="xyz.aethersx2.tturnip"/>
+        <package android:name="xyz.aethersx2.cturnip"/>
+        <package android:name="org.vita3k.emulator"/>
+        <package android:name="com.github.stenzek.duckstation"/>
+        <package android:name="org.citra.citra_emu"/>
+        <package android:name="me.magnum.melonds"/>
+        <package android:name="com.flycast.emulator"/>
+    </queries>
+    <application android:allowBackup="false" android:usesCleartextTraffic="false"
+        android:icon="@drawable/icon" android:label="RP6 Companion"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".MainActivity" android:exported="true"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

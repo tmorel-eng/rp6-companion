@@ -23,6 +23,7 @@ import gallery
 import device_rp6
 import benchmark_ui
 import coach_ui
+import pocket
 import os_lab_ui
 import os_lab
 import coach
@@ -711,6 +712,27 @@ def show(r, *, check_output=None):
     def open_compare():
         if not busy: benchmark_ui.show(win,lang,dest())
 
+    def pocket_guide():
+        if busy: return
+        require_current()
+        games=[] if simulated else list(cards)
+        out=dest()
+        code=lang
+        def done(folder):
+            opened=folder/"index.html"
+            if (folder/"rp6-games.json").exists():
+                info=("Pour retrouver les fiches de tes jeux sur Android, transfère uniquement rp6-games.json puis touche « Importer la liste ». Ce fichier privé contient les ID reconnus."
+                      if code=="fr" else "To filter the Android guide, transfer only rp6-games.json and tap Import list. This private file contains recognized IDs.")
+                messagebox.showinfo(tr("Guide Pocket"),info+"\n"+str(folder),parent=win)
+            say(str(folder))
+            openpath(opened)
+        run("Guide Pocket",lambda:pocket.export(out,games,code),done)
+
+    def profiles():
+        if busy: return
+        require_current()
+        coach_ui.profiles(win,lang,dest(),openpath,() if simulated else list(cards))
+
     def open_optimizer():
         if busy: return
         goal=next(key for key,label in coach.STRATEGY.items() if label==opts()[0])
@@ -727,6 +749,7 @@ def show(r, *, check_output=None):
     btn(row,"Mode enfant",lambda:open_shelf(True))
     btn(row,"Essayer la démo",lambda:open_shelf(example=True))
     btn(row,"Charger mes jeux",library)
+    btn(row,"Guide Pocket",pocket_guide)
     hint(home,"Dans Conseils, sélectionne un jeu puis Favori et accès. Le mode enfant affiche les copies validées en jeu et autorisées par un parent. C’est une sélection hors ligne, sans verrouillage Android.")
     row=line(home)
     btn(row,"Console et émulateurs",inspect_device,True)
@@ -737,7 +760,7 @@ def show(r, *, check_output=None):
     hint(home,"Détecte la console par USB, lance des essais dans Bibliothèque USB puis compare les diagnostics. Le lecteur OTA affiche seulement les métadonnées d’un fichier local.")
     row=line(home)
     btn(row,"Optimisation 8 Go",open_optimizer,True)
-    btn(row,"Profils émulateurs",lambda:coach_ui.profiles(win,lang,dest(),openpath) if not busy else None)
+    btn(row,"Profils émulateurs",profiles)
     btn(row,"Synchroniser la microSD",open_sync)
     btn(row,"Autotest hors ligne",lambda:check_installation(False))
     hint(home,"Avec un lecteur de carte, simule la copie avant toute écriture. Pour essayer sans carte, utilise deux dossiers de test vides et ajoute un fichier fictif au premier.")
@@ -782,6 +805,9 @@ def show(r, *, check_output=None):
                 setcards(make(atelier.example(),check_output/code,opts(),True),True,True)
                 coach.export(r,check_output/code,demo=True,lang=code)
                 os_lab.export(check_output/code, code, demo=True)
+                guide=pocket.export(check_output/code,cards,code)
+                if not (guide/"rp6-games.json").is_file() or not (guide/"index.html").is_file():
+                    raise RuntimeError("Pocket guide check failed")
                 for kids in (False,True):
                     gallery.export(check_output/code,cards,kids=kids,demo=True,lang=code,report=report_path)
                 win.update_idletasks()

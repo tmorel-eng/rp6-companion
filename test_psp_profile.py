@@ -29,6 +29,76 @@ class ProfileTests(unittest.TestCase):
         ).encode("utf-8")
         self.file.write_bytes(self.fixture)
         self.game.write_bytes(b"[Graphics]\nInternalResolution = 1\n")
+        self.full = codecs.BOM_UTF8 + (
+            "# Game config for ULUS01234 - Démo\r\n"
+            "[General]\r\nEnableCheats = False\r\n[CPU]\nCPUCore = 1\n"
+            "[Graphics]\nSoftwareRenderer = False\nFrameSkip = 0\n"
+            "InternalResolution = 10 # keep\n[Sound]\nEnable = True\n"
+            "[SystemParam]\nPSPModel = 1\n[ControlMapping]\nCross = 1-96\n"
+            "Circle = 1-97\nStart = 1-108\nSelect = 1-109\n"
+            "[PostShaderList]\nPostShader1 = CONFIDENTIEL\n"
+            "[PostShaderSetting]\nParameter = 1.0"
+        ).encode()
+
+    def test_title_roundtrip_both_languages_and_all_goals(self):
+        self.game.write_bytes(self.full)
+        name = self.game.name
+        for goal, target in profiles.TARGETS.items():
+            for lang in ("fr", "en"):
+                summary = profiles.preview_game(self.game, goal, lang)
+                self.assertIn(name, summary)
+                self.assertIn(f"10× → {target}×", summary)
+                self.assertNotIn("CONFIDENTIEL", summary)
+                bundle = profiles.export_game(self.game, self.out, goal, lang, expected_preview=summary)
+                self.assertEqual((bundle / "original" / name).read_bytes(), self.full)
+                self.assertEqual((bundle / "proposed" / name).read_bytes(),
+                                 self.full.replace(b"10 # keep", f"{target} # keep".encode()))
+                instructions = (bundle / "README.txt").read_text("utf8")
+                for path in ("PSP/SYSTEM/", "original/", "proposed/"):
+                    self.assertIn(path + name, instructions)
+                self.assertNotIn("CONFIDENTIEL", instructions)
+                self.assertIn("remettre" if lang == "fr" else "restore", instructions)
+        self.assertEqual(self.game.read_bytes(), self.full)
+        self.assertEqual(self.file.read_bytes(), self.fixture)
+        with self.assertRaises(ValueError):
+            profiles.preview(self.game)
+        with self.assertRaises(ValueError):
+            profiles.preview_game(self.file)
+
+    def test_title_requires_exact_id_complete_file_and_hardware(self):
+        for name in ("ulus01234_ppsspp.ini", "ULUS01234_PPSSPP.ini", "ULUS01234_ppssppvr.ini",
+                     "ULUS01234_ppsspp.ini.txt", "ULUS0123_ppsspp.ini", "ULUS0123４_ppsspp.ini",
+                     "ULUS01235_ppsspp.ini"):
+            path = self.root / name
+            path.write_bytes(self.full)
+            with self.assertRaises(ValueError):
+                profiles.export_game(path, self.out)
+        for bad in (self.game.read_bytes(), self.fixture, self.full.replace(b"Cross =", b"Circle ="),
+                    self.full.replace(b"Start = 1-108", b"Start = "), self.full.split(b"[ControlMapping]")[0],
+                    self.full.replace(b"[Sound]", b"[Sound2]"), self.full.replace(b"FrameSkip", b"AutoFrameSkip"),
+                    self.full.replace(b"SoftwareRenderer = False", b"SoftwareRenderer = True"),
+                    self.full.replace(b"SoftwareRenderer = False", b"SoftwareRendering = False")):
+            self.game.write_bytes(bad)
+            with self.assertRaises(ValueError):
+                profiles.export_game(self.game, self.out)
+        self.assertFalse(self.out.exists())
+        self.file.write_bytes(self.fixture.replace(b"SoftwareRendering = False", b"SoftwareRenderer = True"))
+        with self.assertRaises(ValueError):
+            profiles.preview(self.file)
+
+    def test_title_allows_empty_shader_chain_omission_binds_preview_to_id(self):
+        # Saving omits empty sections and can lack a title comment.
+        data = self.full[self.full.index(b"[General]"):self.full.index(b"[PostShaderList]")]
+        self.game.write_bytes(data)
+        summary = profiles.preview_game(self.game)
+        other = self.root / "ULUS01235_ppsspp.ini"
+        other.write_bytes(data)
+        with self.assertRaises(ValueError):
+            profiles.export_game(other, self.out, expected_preview=summary)
+        self.game.write_bytes(data + b"# New profile\n")
+        with self.assertRaises(ValueError):
+            profiles.export_game(self.game, self.out, expected_preview=summary)
+        self.assertFalse(self.out.exists())
 
     def test_preview_reads_only_target_and_hides_private_values(self):
         prior = list(self.file.parent.iterdir())

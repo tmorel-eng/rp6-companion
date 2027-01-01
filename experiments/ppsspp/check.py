@@ -73,10 +73,12 @@ int main() {
 """
 
 
-def check(program):
+def check(program, goal):
     with tempfile.TemporaryDirectory() as d:
         path = Path(d)/"test.cpp"
-        path.write_text(program,"utf8")
+        (path.parent/prepare.HEADER.name).write_bytes(prepare.policy(goal))
+        expected = {"balanced":3, "battery":2, "quality":4}[goal]
+        path.write_text(program.replace("==3);",f"=={expected});"),"utf8")
         binary = Path(d)/"check"
         subprocess.run(["c++","-std=c++17","-Wall","-Wextra","-Werror","-I",str(prepare.HEADER.parent),
                         str(path),"-o",str(binary)],check=True)
@@ -87,10 +89,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source",type=Path,nargs="?")
     args = parser.parse_args()
-    check(HARNESS)
+    for goal in prepare.TARGETS:
+        check(HARNESS,goal)
     if args.source:
         content = prepare.transform(args.source.read_bytes())
         start = content.index(prepare.FUNCTION)
         end = content.index("\n}", start)+2
-        check(STUB+content[start:end]+PROBE)
+        for goal in prepare.TARGETS:
+            check(STUB+content[start:end]+PROBE,goal)
     print("C++ checks passed on host. No Android execution.")

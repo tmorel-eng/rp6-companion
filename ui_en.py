@@ -1,5 +1,7 @@
 """English interface strings keyed by the original French labels."""
 LABELS = {
+    'Guide Pocket':'Pocket guide',
+    'Profils par jeu':'Per-game profiles',
     'Android 13 et 17':'Android 13 and 17',
     'Profils émulateurs':'Emulator presets',
     'Optimisation 8 Go':'8 GB optimizer',
