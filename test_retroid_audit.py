@@ -110,6 +110,29 @@ class AuditTests(unittest.TestCase):
                 desc.write_text("1\n1 0 4 2352 out01.bin 0\n",encoding="utf-8")
         with patch.object(r,"run",side_effect=fake):
             self.assertEqual(r.convert_one(e,self.root,self.out,{"chdman":"dummy"},lambda:False,io.StringIO())[0],"converti")
+    @unittest.skipUnless(os.environ.get("CHDMAN_TEST"), "Set CHDMAN_TEST to the real chdman executable")
+    def test_chdman_split_tracks(self):
+        tracks = [("MODE1/2352", b"\0"), ("AUDIO", b"\x05")]
+        lines = []
+        for number, (kind, byte) in enumerate(tracks, 1):
+            name = f"Track {number}.bin"
+            self.file("PS1/" + name, byte * (2352 * 300))
+            lines.append(f'FILE "{name}" BINARY\n  TRACK {number:02} {kind}\n    INDEX 01 00:00:00\n')
+        cue = self.file("PS1/Two files.cue", "".join(lines).encode())
+        entry = self.entries()[str(cue.relative_to(self.root))]
+        self.assertEqual(len(entry.refs), 2)
+        paths = [cue, *(self.root / name for name in entry.refs)]
+        before = [r.sha([p]) for p in paths]
+        try:
+            rows = r.execute(self.root, self.out, [entry], {"chdman": os.environ["CHDMAN_TEST"]})
+        finally:
+            for log in self.out.glob("conversion-*.log"):
+                print(log.read_text(encoding="utf-8", errors="replace"))
+        self.assertEqual(rows[0][2], "converti", rows)
+        self.assertEqual(before, [r.sha([p]) for p in paths])
+        self.assertTrue((self.out / "convertis" / entry.target).is_file())
+        print("Verified CUE geometry and both restored track SHA-256 values", before[1:])
+
     def test_tool_missing(self):
         self.gc(); e=r.scan(self.root)[0][0]
         self.assertEqual(r.convert_one(e,self.root,self.out,{},lambda:False,io.StringIO())[0],"outil absent")
