@@ -69,7 +69,7 @@ class AuditTests(unittest.TestCase):
         else: dest.write_bytes(zlib.decompress(src.read_bytes()))
     def test_success_and_no_overwrite(self):
         src=self.gc(); original=src.read_bytes(); e=r.scan(self.root)[0][0]
-        with patch.object(r,"run",side_effect=self.fake_run):
+        with patch.object(r,"check_converter"), patch.object(r,"run",side_effect=self.fake_run):
             status,gain,note=r.convert_one(e,self.root,self.out,{"dolphin":"dummy"},lambda:False,io.StringIO())
             self.assertEqual(status,"converti"); self.assertGreater(gain,0)
             target=self.out/"convertis"/e.target
@@ -83,7 +83,7 @@ class AuditTests(unittest.TestCase):
         def bad(cmd,log,stop):
             self.fake_run(cmd,log,stop)
             if cmd[-1]=="iso": Path(cmd[cmd.index("-o")+1]).write_bytes(b"broken")
-        with patch.object(r,"run",side_effect=bad):
+        with patch.object(r,"check_converter"), patch.object(r,"run",side_effect=bad):
             with self.assertRaisesRegex(ValueError,"SHA-256"): r.convert_one(e,self.root,self.out,{"dolphin":"dummy"},lambda:False,io.StringIO())
         self.assertFalse((self.out/"convertis"/e.target).exists())
         self.assertEqual(src.read_bytes(),original)
@@ -95,7 +95,7 @@ class AuditTests(unittest.TestCase):
                 desc=Path(cmd[cmd.index("-o")+1]); track=desc.parent/"restore.bin"
                 track.write_bytes((src.parent/"Example.bin").read_bytes())
                 desc.write_text('FILE "restore.bin" BINARY\n TRACK 01 MODE1/2352\n INDEX 01 00:02:00\n',encoding="utf-8")
-        with patch.object(r,"run",side_effect=fake):
+        with patch.object(r,"check_converter"), patch.object(r,"run",side_effect=fake):
             with self.assertRaisesRegex(ValueError,"Structure"): r.convert_one(e,self.root,self.out,{"chdman":"dummy"},lambda:False,io.StringIO())
         self.assertFalse((self.out/"convertis"/e.target).exists())
     def test_gdi_roundtrip(self):
@@ -108,7 +108,7 @@ class AuditTests(unittest.TestCase):
                 desc=Path(cmd[cmd.index("-o")+1])
                 (desc.parent/"out01.bin").write_bytes(track.read_bytes())
                 desc.write_text("1\n1 0 4 2352 out01.bin 0\n",encoding="utf-8")
-        with patch.object(r,"run",side_effect=fake):
+        with patch.object(r,"check_converter"), patch.object(r,"run",side_effect=fake):
             self.assertEqual(r.convert_one(e,self.root,self.out,{"chdman":"dummy"},lambda:False,io.StringIO())[0],"converti")
     @unittest.skipUnless(os.environ.get("CHDMAN_TEST"), "Set CHDMAN_TEST to the real chdman executable")
     def test_chdman_split_tracks(self):
@@ -132,6 +132,44 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(before, [r.sha([p]) for p in paths])
         self.assertTrue((self.out / "convertis" / entry.target).is_file())
         print("Verified CUE geometry and both restored track SHA-256 values", before[1:])
+
+    @unittest.skipUnless(os.environ.get("CHDMAN_OLD_TEST"), "Set CHDMAN_OLD_TEST to chdman 0.264")
+    def test_chdman_too_old(self):
+        cue = self.cue()
+        entry = self.entries()[str(cue.relative_to(self.root))]
+        row, = r.execute(self.root, self.out, [entry], {"chdman": os.environ["CHDMAN_OLD_TEST"]})
+        self.assertEqual(row[2], "erreur")
+        self.assertIn("chdman 0.264", row[4])
+        self.assertIn("0.265", row[4])
+        self.assertFalse((self.out / "convertis").exists())
+
+    def test_version_probe(self):
+        from translate_conversion import translate
+        with patch.object(r.subprocess, "run") as process:
+            process.return_value.returncode = 1
+            process.return_value.stdout = b"maxcso v1.13.0\r\n"
+            self.assertEqual(r.check_converter("maxcso", "tool", io.StringIO()), "1.13.0")
+            for banner in (b"maxcso v1.9.9", b"", b"not maxcso v2.0.0"):
+                process.return_value.stdout = banner
+                with self.assertRaises(ValueError) as err:
+                    r.check_converter("maxcso", "tool", io.StringIO())
+                self.assertIn("Minimum required version is 1.13.0", translate(str(err.exception)))
+            process.side_effect = r.subprocess.TimeoutExpired("probe", 10)
+            with self.assertRaisesRegex(ValueError, "0.265"):
+                r.check_converter("chdman", "tool", io.StringIO())
+
+    def test_unrecognized_build(self):
+        path = self.file("wrong.exe", b"unknown")
+        for key in r.PINNED_TOOLS:
+            with self.assertRaisesRegex(ValueError, "empreinte inconnue"):
+                r.check_converter(key, path, io.StringIO())
+
+    @unittest.skipUnless(os.environ.get("DOLPHIN_TEST"), "Real Windows tool bundle not configured")
+    def test_converter_builds(self):
+        import sys
+        for key in ("dolphin", "maxcso", "zarchive"):
+            with self.subTest(key=key):
+                r.check_converter(key, os.environ[key.upper() + "_TEST"], sys.stdout)
 
     def test_tool_missing(self):
         self.gc(); e=r.scan(self.root)[0][0]

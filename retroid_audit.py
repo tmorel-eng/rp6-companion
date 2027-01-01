@@ -365,6 +365,50 @@ def find_tool(k,override=""):
                 if p.is_file(): return str(p.resolve())
     return None
 
+# Check the selected converter before starting work, including direct API calls.
+BANNERS = {
+    "chdman": ("0.265", "help", r"^chdman - MAME .*?manager (\d+\.\d+)(?:\s|$)"),
+    "maxcso": ("1.13.0", "--version", r"^maxcso v(\d+\.\d+\.\d+)\s*$"),
+}
+
+# These binaries lack a reliable version command. ZArchive even treats
+# --version as a filename. Only builds verified by the integration tests qualify.
+PINNED_TOOLS = {
+    "dolphin": ("DolphinTool 2612", {
+        "1a451c8ee3be6d010e3fdf42caf341277624d00a0650be382b89e27af69f7a68",
+    }),
+    "zarchive": ("ZArchive 0.1.2", {
+        "f9bba11df7ee120186e013214c14c210690f72ab2940ecc158fc40bf36e78b6c",
+        "71547a0b01447cf857ec1701fa511a720d2139d9a8b7d7e9e2d75d2739df1813",  # tested Linux build
+    }),
+}
+
+def check_converter(key, tool, log):
+    if key in PINNED_TOOLS:
+        name, digests = PINNED_TOOLS[key]
+        digest = sha([Path(tool)])
+        if digest not in digests:
+            raise ValueError(f"{name} — empreinte inconnue. Utiliser la version vérifiée du guide.")
+        print(name, digest, file=log, flush=True)
+        return name
+    minimum, flag, pattern = BANNERS[key]
+    message = f"{key} — version non reconnue. Minimum requis {minimum}."
+    try:
+        proc = subprocess.run([tool, flag], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, timeout=10,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ValueError(message) from exc
+    # Both help/version probes may return 1. Conversion commands still require 0.
+    match = re.search(pattern, proc.stdout.decode("utf-8", "replace"), re.MULTILINE | re.I)
+    if not match or proc.returncode not in (0, 1):
+        raise ValueError(message)
+    version = match[1]
+    print(key, version, file=log, flush=True)
+    if tuple(map(int,version.split("."))) < tuple(map(int,minimum.split("."))):
+        raise ValueError(f"{key} {version} — version trop ancienne. Minimum requis {minimum}.")
+    return version
+
 def run(cmd,log,stop,cwd=None,private=False):
     if stop(): raise InterruptedError("Annulé")
     log.write("\n$ "+subprocess.list2cmdline([str(x) for x in cmd])+"\n"); log.flush()
@@ -402,6 +446,7 @@ def convert_one(e,root,out,tools,stop,log):
     k={"rvz":"dolphin","cso":"maxcso","cd":"chdman","gdi":"chdman","ps2dvd":"chdman"}[e.method]
     tool=tools.get(k)
     if not tool: return "outil absent",0,k
+    check_converter(k,tool,log)
     dest.parent.mkdir(parents=True,exist_ok=True)
     # Espace conservateur : résultat + image restaurée + marge. Pas de suppression d'originaux.
     if shutil.disk_usage(dest.parent).free < 2*e.effective()+256*1024**2: return "espace insuffisant",0,"Prévoir jusqu'à deux fois la taille du jeu + 256 Mio."
@@ -454,6 +499,7 @@ def convert_nintendo(e,root,src,dest,tools,stop,log):
     tool=tools.get(required)
     if required and not tool: return "outil absent",0,required
     if tool: tool=str(Path(tool).resolve())
+    if required=="zarchive": check_converter(required,tool,log)
     dest.parent.mkdir(parents=True,exist_ok=True)
     capacity=nt.SIZES[kind]*e.effective()+512*1024**2
     if shutil.disk_usage(dest.parent).free<capacity:

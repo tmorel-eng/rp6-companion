@@ -198,6 +198,9 @@ _PREFIX = {
 }
 
 _PATTERN = (
+    (r"(.+) — empreinte inconnue\. Utiliser la version vérifiée du guide\.", r"\1 — unknown build. Use the verified build linked in the guide."),
+    (r"(.+) — version trop ancienne\. Minimum requis ([\d.]+)\.", r"\1 — too old. Minimum required version is \2."),
+    (r"(.+) — version non reconnue\. Minimum requis ([\d.]+)\.", r"\1 — unrecognized version. Minimum required version is \2."),
     (r"(\d+) fichiers trouvés\. Analyse des descripteurs…", r"Files found — \1. Checking disc descriptors…"),
     (r"(\d+) entrée\(s\) NCZ par blocs, fonctionnement à tester sous Eden", r"Block-compressed NCZ entries — \1. Test in Eden."),
     (r"((?:Wii U|Switch) · [A-Z]{3}) — essai sur la console conseillé", r"\1 — Test on the device."),
