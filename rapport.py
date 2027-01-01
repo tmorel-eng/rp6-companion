@@ -228,7 +228,7 @@ def render(games: list[dict], refs: list[str], generated: str, lang="fr") -> str
 <div class="app">
 <header>
 <div class="hero">
-<div><p class="device">Retroid Pocket 6 • {tr('8 Go')} <span>v3.4-dev</span></p>
+<div><p class="device">Retroid Pocket 6 • {tr('8 Go')} <span>v3.5-dev</span></p>
 <h1>{tr("Réglages par jeu")}</h1></div>
 <div class="stamp"><span>{tr("Rapport local")} · {_h(generated)}</span>
 <button id="print" type="button" class="js-only" hidden>{tr("Imprimer la fiche")}</button></div>

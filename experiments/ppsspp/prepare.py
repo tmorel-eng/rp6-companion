@@ -28,11 +28,22 @@ def transform(content):
     return patched.replace(INCLUDE, INCLUDE + "\n" + GUARD)
 
 
-def prepare(src, out):
+TARGETS = {"balanced":3, "battery":2, "quality":4}
+
+
+def policy(goal):
+    data = HEADER.read_bytes()
+    marker = b"inline constexpr int target = 3;"
+    if data.count(marker) != 1 or goal not in TARGETS:
+        raise ValueError("Check header and requested goal")
+    return data.replace(marker, marker.replace(b"3", str(TARGETS[goal]).encode()))
+
+
+def prepare(src, out, goal="balanced"):
     if src.is_symlink() or not src.is_file() or src.stat().st_size > 512*1024:
         raise ValueError("Choose the regular Core/Config.cpp from the pinned source tree")
     result = transform(src.read_bytes())
-    header = HEADER.read_bytes()
+    header = policy(goal)
     out.mkdir(exist_ok=False)
     core = out / "Core"
     core.mkdir()
@@ -47,5 +58,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source",type=Path,help="PPSSPP/Core/Config.cpp")
     parser.add_argument("output",type=Path,help="New directory for an overlay")
+    parser.add_argument("--goal", choices=TARGETS, default="balanced")
     args = parser.parse_args()
-    prepare(args.source,args.output)
+    prepare(args.source,args.output,args.goal)

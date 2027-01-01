@@ -1,18 +1,37 @@
-# Atelier de jeux 3.4 en développement pour Retroid Pocket 6 • 8 Go
+# Atelier de jeux 3.5 en développement pour Retroid Pocket 6 • 8 Go
 
 [English guide](GUIDE.md) · [Sources](SOURCES.md)
 
 ## Démarrer avec l’application Windows prête à l’emploi
 
-1. Si vous avez déjà **RP6-Companion-3.4-dev-Windows-x64.zip**, passez directement à l’étape 2. Sinon, connectez-vous à GitHub, ouvrez une [compilation Windows réussie](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml) et téléchargez ce ZIP dans **Artifacts**.
+1. Si vous avez déjà **RP6-Companion-3.5-dev-Windows-x64.zip**, passez directement à l’étape 2. Sinon, connectez-vous à GitHub, ouvrez une [compilation Windows réussie](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml) et téléchargez ce ZIP dans **Artifacts**.
 2. Faites **Extraire tout**, ouvrez le dossier **RP6-Companion** et lancez **RP6-Companion.exe**. Conservez le sous-dossier **_internal** à côté de l’exécutable. Python est inclus. Cette préversion est non signée.
 3. Sélectionnez **Français** puis **Utilitaires → Tester le programme**. La console peut rester débranchée pour ce test. Pour connecter la Retroid, passez à [Constituer la bibliothèque](#constituer-la-bibliothèque).
 
-## Essayer la 3.4 sans console
+## Essayer la 3.5 sans console
 
 - **Accueil → Autotest hors ligne** vérifie sur des données fictives la détection, les métadonnées OTA, la conversion, le comparatif, la galerie, le filtre enfant et la sauvegarde SD. Les résultats restent sur le PC.
 - **Accueil → Essayer la démo** ouvre huit fiches. Sélectionnez une jaquette pour lire les conseils. Depuis l’application, **Accueil → Mode enfant** montre deux jeux fictivement autorisés. **Charger mes jeux** permet de retrouver les derniers inventaires non vides après un vrai audit.
 - **Accueil → Comparer les réglages → Démo** présente six essais fictifs. Vous pouvez aussi tester la copie dans deux dossiers temporaires avec un petit fichier.
+
+## Utiliser le guide sur Android ou dans le navigateur
+
+1. Choisissez **Accueil → Guide Pocket** sur le PC. Sans console, recherchez un titre comme « Mario Kart 8 », puis choisissez la console et l’identifiant exact. **Émulateurs** propose aussi des conseils pour la PSP et la 3DS. Chaque fiche présente un essai à faire.
+2. Pour filtrer les 94 fiches, lancez d’abord un audit ou choisissez **Charger mes jeux**. Le nouveau dossier contient `index.html` et, si des éditions correspondent, `rp6-games.json`. Les jeux hors catalogue restent dans la bibliothèque du PC. Gardez le JSON privé. Il indique les consoles, les identifiants reconnus et leur niveau de confirmation.
+3. Transférez uniquement ce JSON sur Android. Dans RP6 Companion ou dans la page HTML, touchez **Importer la liste** pour ouvrir **Mes jeux**. Vérifiez dans l’émulateur les identifiants déduits des noms de fichiers. La liste est à recharger après fermeture.
+4. L’APK de test est dans le ZIP Android du projet. Il utilise une signature temporaire. Une autre compilation peut nécessiter la désinstallation de cette seule préversion de Companion. La page HTML fonctionne sans installation. Dans l’application, **Mes applis** indique la mémoire visible par Android et ouvre les émulateurs reconnus. Sélectionnez ensuite le jeu dans l’émulateur.
+
+## Préparer des réglages par jeu
+
+Dans **Accueil → Profils émulateurs**, commencez par **Simulation**. Pour un essai réel, faites une sauvegarde, vérifiez l’aperçu puis choisissez **Exporter les copies**. Lisez le fichier README.txt du nouveau dossier. Aucune configuration de la console n’est modifiée automatiquement.
+
+| Émulateur | Marche à suivre |
+|---|---|
+| Dolphin | Après un audit PC, choisissez **Dolphin par jeu**. Les profils proposés visent les identifiants uniques lus sur disque ou confirmés. Un doublon ou un incident exclut la fiche. Conservez les fichiers existants. |
+| PPSSPP | **Ouvrir une copie INI** accepte le fichier global et les profils existants du type `ULUS01234_ppsspp.ini` avec leurs commandes. Seule la résolution de rendu peut changer. |
+| Azahar | Utilisez le fichier global `config/config.ini` de la version Android officielle 2127.1.1. N’utilisez pas cet export avec Azahar RF ou Citra. |
+| Cemu | Une copie du profil personnel existant permet de vérifier `accurateShaderMul` pour [huit éditions précises](SOURCES-SWITCH-WIIU.md). Conservez le nom en minuscules. |
+| Eden | Choisissez le jeu Switch dans le guide et vérifiez les options dans votre version. Les conseils restent manuels. |
 
 ## Comparer Android 13 et 17
 
@@ -28,8 +47,8 @@ Dans **Accueil → Android 13 et 17**, ouvrez **Simulation** pour voir six relev
 
 ## Régler les émulateurs une fois
 
-1. Ouvrez **Accueil → Profils émulateurs**. Les guides présentent les émulateurs courants. **Inventaire USB** limite la liste aux applications reconnues dans un fichier device-*.json. **Simulation** présente deux fichiers fictifs.
-2. Choisissez Équilibre, Qualité ou Autonomie. Ouvrez une copie exportée de **ppsspp.ini** ou de **GFX.ini** provenant de votre version. Vérifiez l’aperçu. **Exporter les deux copies** crée un dossier privé avec l’original, la proposition et la procédure de retour dans README.txt.
+1. Ouvrez **Accueil → Profils émulateurs**. Les guides présentent les émulateurs courants. **Inventaire USB** limite la liste aux applications reconnues dans un fichier device-*.json. **Simulation** présente cinq fichiers fictifs.
+2. Choisissez Équilibre, Qualité ou Autonomie. Ouvrez une copie exportée de **ppsspp.ini** ou de **GFX.ini** provenant de votre version. Vérifiez l’aperçu. **Exporter les copies** crée un dossier privé avec l’original, la proposition et la procédure de retour dans README.txt.
 3. Sauvegardez vos réglages et vos parties. Reportez les valeurs proposées une fois dans les réglages globaux de l’émulateur ou utilisez sa méthode d’accès autorisée. Le logiciel laisse les applications Android intactes. Les correctifs intégrés et les profils individuels existants peuvent rester prioritaires.
 
 Pour Dolphin, le mode Équilibre plafonne à 2× et conserve 1× si cette valeur est déjà en place. Auto passe à 1×. L’anticrénelage supplémentaire est désactivé si les clés sont présentes. Pour PPSSPP, les essais proposés sont 2× pour Autonomie, 3× pour Équilibre et 4× pour Qualité. Comparer avec vos valeurs de départ. Monter la résolution peut augmenter la consommation.
@@ -62,7 +81,7 @@ Pour comparer deux versions du firmware, ouvrez **Comparer les réglages → Ava
 Pour comparer des réglages sur une même version du firmware, suivez ces étapes.
 
 1. Modifiez une seule option dans l’émulateur. Après compilation, rejouez la même scène avec un diagnostic lié ou une série guidée. Conservez la durée, le refroidissement, le mode de performance et les options de capture.
-2. Dans **Accueil → Comparer les réglages**, indiquez la scène, la version du jeu et le réglage. Confirmez puis ajoutez les fichiers `diagnostic-*.json` de la 3.4 correspondant au réglage. Répétez pour le suivant. Alternez au moins trois essais par réglage. Le programme ne peut pas vérifier les options réellement appliquées.
+2. Dans **Accueil → Comparer les réglages**, indiquez la scène, la version du jeu et le réglage. Confirmez puis ajoutez les fichiers `diagnostic-*.json` de la 3.5 correspondant au réglage. Répétez pour le suivant. Alternez au moins trois essais par réglage. Le programme ne peut pas vérifier les options réellement appliquées.
 3. Les doublons, les versions différentes et les essais non concluants ou avec incident sont refusés. Examinez ces incidents séparément avant de retenir un réglage. Le classement privilégie les intervalles Android quand ils sont comparables, avec la médiane des 95es centiles. À défaut, il compare seulement la médiane des pics de mémoire PSS au premier plan. La cadence Android peut refléter un menu. Les FPS du jeu restent à confirmer. Enregistrez le comparatif JSON pour un nouvel essai. Aucun profil n’est appliqué automatiquement.
 
 ## Synchronisation de la microSD
@@ -80,16 +99,16 @@ Les [exemples en ligne de commande](GUIDE.md#command-line-examples-for-33) accep
 
 Cette section concerne uniquement les personnes qui souhaitent compiler le logiciel à partir des sources.
 
-1. Sur un PC Windows 10 ou 11 x64 à jour, [télécharger les sources 3.4](https://github.com/tmorel-eng/rp6-companion/archive/refs/heads/develop/3.4.zip). Extraire le ZIP entier dans un dossier court et accessible en écriture, par exemple `C:\RP6`. Ne pas ouvrir les scripts directement dans le ZIP.
+1. Sur un PC Windows 10 ou 11 x64 à jour, [télécharger les sources 3.5](https://github.com/tmorel-eng/rp6-companion/archive/refs/heads/develop/3.5.zip). Extraire le ZIP entier dans un dossier court et accessible en écriture, par exemple `C:\RP6`. Ne pas ouvrir les scripts directement dans le ZIP.
 2. Ouvrir **Construire_Windows.bat** puis saisir **O** et valider. La compilation nécessite Internet pour télécharger une copie privée de Python depuis Astral et les outils depuis PyPI. Le programme contrôle les empreintes des fichiers. Aucun droit administrateur ni Python préinstallé ne sont requis.
-3. Après les tests, le dossier **RP6-Companion** s’ouvre. Lancer **RP6-Companion.exe** et garder tout le contenu du dossier avec lui. Pour un autre PC, copier l’archive **RP6-Companion-3.4-dev-Windows-x64.zip** créée à côté du script, puis l’extraire sur ce PC. L’application fonctionne hors ligne. ADB et les convertisseurs restent facultatifs et séparés.
+3. Après les tests, le dossier **RP6-Companion** s’ouvre. Lancer **RP6-Companion.exe** et garder tout le contenu du dossier avec lui. Pour un autre PC, copier l’archive **RP6-Companion-3.5-dev-Windows-x64.zip** créée à côté du script, puis l’extraire sur ce PC. L’application fonctionne hors ligne. ADB et les convertisseurs restent facultatifs et séparés.
 4. Si le constructeur indique que le ZIP est vérifié mais que la création du dossier a échoué, extrayez le ZIP dans un nouveau dossier et lancez l’exécutable depuis celui-ci. Si le dossier de sortie ou le ZIP existe déjà, déplacer la copie précédente dans un autre dossier avant de recommencer. En cas d’échec, lire les dernières lignes de la fenêtre. Si PyPI est inaccessible, **Start_Windows.bat** permet d’essayer l’interface avec la seule copie privée de Python. **Create_Portable.bat** prépare une autre archive hors ligne qui se lance par script.
 
 L’exécutable local est non signé. En cas de blocage par Windows, conserver les protections actives et vérifier la source avant de poursuivre.
 
 ## Premier essai
 
-1. Décompresser entièrement l’archive de la **version 3.4** sur le PC. Choisir le mode de démarrage dans le tableau ci-dessous.
+1. Décompresser entièrement l’archive de la **version 3.5** sur le PC. Choisir le mode de démarrage dans le tableau ci-dessous.
 2. Sélectionner **Français** ou **English** en haut à droite. L’interface démarre en français sur un système francophone, en anglais sinon. Le changement de langue régénère le rapport actif. Les noms de jeux, les notes personnelles, les chemins et les clés techniques restent intacts.
 3. Choisir un dossier de résultats privé, en dehors des jeux. Dans **Conseils**, cliquer sur **Démonstration** puis **Ouvrir le rapport**. Rechercher XCZ et choisir **Voir l’original**. Les huit fiches sont fictives.
 4. Pour une première analyse réelle, choisir un petit dossier de jeux dans **Audit PC** et cliquer sur **Auditer**. L’audit fonctionne hors ligne, sans convertir les fichiers.
@@ -97,7 +116,7 @@ L’exécutable local est non signé. En cas de blocage par Windows, conserver l
 | Situation | Démarrage |
 |---|---|
 | Windows x64, archive des sources | Ouvrir **Start_Windows.bat**. Au premier lancement, taper **O** pour télécharger une copie privée de Python avec Tk depuis Astral. Le script vérifie l’empreinte SHA-256 avant chaque extraction. L’archive reste sous `%LOCALAPPDATA%\RP6Companion` pour les prochains lancements hors ligne. Windows PowerShell 5.1 et tar.exe sont nécessaires. |
-| Windows x64, application autonome | Utiliser **Construire_Windows.bat** comme indiqué ci-dessus, ou récupérer **RP6-Companion-3.4-dev-Windows-x64.zip** après une [compilation GitHub](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml) réussie. Se connecter à GitHub pour télécharger l’archive. Extraire le ZIP puis ouvrir **RP6-Companion.exe**. |
+| Windows x64, application autonome | Utiliser **Construire_Windows.bat** comme indiqué ci-dessus, ou récupérer **RP6-Companion-3.5-dev-Windows-x64.zip** après une [compilation GitHub](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml) réussie. Se connecter à GitHub pour télécharger l’archive. Extraire le ZIP puis ouvrir **RP6-Companion.exe**. |
 | Python 3.10+ avec Tcl/Tk déjà installé | Sous Windows, ouvrir **Lancer_Retroid.bat**. Sous Linux ou macOS, lancer `python3 retroid_audit.py` dans le dossier décompressé. |
 
 Utiliser ses propres copies autorisées et conserver les originaux, leurs annexes et une sauvegarde séparée des progressions. L’atelier propose des réglages à appliquer dans l’émulateur. **Seule une partie sur la console permet de juger la jouabilité.**

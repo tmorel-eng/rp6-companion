@@ -6,6 +6,7 @@
 #include <unistd.h>
 
 namespace RP6 {
+inline constexpr int target = 3;
 inline int DefaultScale(const std::string &name, int x, int y, long pages, long pageSize, int fallback) {
     // All values are hints. Avoid matching the Pocket 5, Mini, 12 GB SKU,
     // unknown manufacturers or an uninitialized screen.
@@ -22,7 +23,7 @@ inline int DefaultScale(const std::string &name, int x, int y, long pages, long 
     // not the advertised capacity or current free memory.
     if (pages > 8 * gib / pageSize || pages < 6 * gib / pageSize)
         return fallback;
-    return 3;
+    return target;
 }
 
 inline int AndroidScale(const std::string &name, int x, int y, int fallback) {

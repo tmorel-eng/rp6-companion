@@ -144,9 +144,9 @@ def render(before=None, after=None, result=None, demo=False, lang="en", charts=(
     return f'''<!doctype html>
 <html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>{text} · RP6 Companion 3.4</title><style>{_STYLE}</style></head>
+<title>{text} · RP6 Companion 3.5</title><style>{_STYLE}</style></head>
 <body><main>
-<header><div class="brand"><b class="mark">R6</b> RP6 Companion <span>3.4</span></div><b class="badge">{badge}</b></header>
+<header><div class="brand"><b class="mark">R6</b> RP6 Companion <span>3.5</span></div><b class="badge">{badge}</b></header>
 <div class="hero"><div><div class="over">RETROID POCKET 6 &nbsp; / &nbsp; {t("8 GB","8 GO")}</div>
 <h1>Android 13 <span>↔</span> 17</h1>
 <p>{t("Compare Retroid’s original system with LineageOS 24.0. No firmware changes.",

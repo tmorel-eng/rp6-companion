@@ -1,4 +1,4 @@
-# Sources and validation for RP6 Companion 3.4
+# Sources and validation for RP6 Companion 3.5
 
 The goal is a repeatable starting configuration for the [Retroid Pocket 6](https://www.goretroid.com/collections/frontpage/products/retroid-pocket-6-handheld) with 8 GB of RAM. Start with the emulator's defaults. Compare one change at a time in the same scene after initial compilation. Check that the setting exists in the installed build before trying it.
 
@@ -9,6 +9,12 @@ The goal is a repeatable starting configuration for the [Retroid Pocket 6](https
 - [Firmware and display inventory](SOURCES-FIRMWARE.md) covers OTA prerequisites and pre/post retesting.
 - [Optimization decisions](SOURCES-OPTIMIZER.md) explains the signal thresholds and fallback rules.
 - [Emulator setup](SOURCES-SETUP.md) includes one-time defaults and reversible [PPSSPP](SOURCES-PPSSPP.md) and [Dolphin](SOURCES-DOLPHIN.md) copies.
+
+## 3.5 implementation notes
+
+- [Per-title Dolphin eligibility](SOURCES-PROFILES.md) and [PPSSPP game profiles](SOURCES-PPSSPP.md).
+- [Azahar global scope](SOURCES-AZAHAR.md) and [Cemu and Eden edition limits](SOURCES-SWITCH-WIIU.md).
+- [Android guide, data boundary and CI tests](https://github.com/tmorel-eng/rp6-companion/blob/develop/3.5/android/README.md). The APK packages only the guide. Source experiments require separate developer builds.
 
 ## Android 13 and 17
 

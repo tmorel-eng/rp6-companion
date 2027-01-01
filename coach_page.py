@@ -206,7 +206,7 @@ def render(items, lang, goal, firmware):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RP6 Companion · {t('title')}</title><style>{_STYLE}</style></head>
 <body><header><div class="wrap"><div class="bar"><div><div class="brand"><div class="logo">R6</div>
-<div><small>RP6 Companion · 3.4</small><h1>{t('title')}</h1></div></div><p id="intro">{t('overview')}</p></div>
+<div><small>RP6 Companion · 3.5</small><h1>{t('title')}</h1></div></div><p id="intro">{t('overview')}</p></div>
 <div id="goals" class="goal" role="group" aria-label="{t('goal')}"></div></div></div></header>
 <div class="ribbon {'sim' if firmware else ''}"><div class="wrap">{t('demo' if firmware else 'local')}</div></div>
 <noscript>{t('nojs')}</noscript>

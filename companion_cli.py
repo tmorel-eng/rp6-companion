@@ -17,13 +17,17 @@ def main(r, cmd, argv):
         inputs = parser.add_mutually_exclusive_group()
         inputs.add_argument("--demo",action="store_true",help=t("Fichiers fictifs","Fictional files"))
         inputs.add_argument("--inventory",type=Path,help=t("Inventaire device-*.json","Device inventory JSON"))
-        inputs.add_argument("--ini",type=Path,help=t("Copie de ppsspp.ini ou GFX.ini","Exported ppsspp.ini or GFX.ini"))
+        inputs.add_argument("--ini",type=Path,help=t("Copie INI de Dolphin, PPSSPP, Azahar ou Cemu","Exported Dolphin, PPSSPP, Azahar or Cemu INI"))
         parser.add_argument("--export",type=Path,help=t("Créer les deux copies dans ce dossier","Create two copies under this directory"))
+        parser.add_argument("--azahar-2127",action="store_true",help=t("Confirmer Azahar Android officiel 2127.1.1","Confirm official Azahar Android 2127.1.1"))
         a = parser.parse_args(argv)
         if a.export and not a.ini:
             parser.error("--export … + --ini …")
         if a.ini:
             module = presets.select(a.ini,a.lang)
+            if a.export and module is presets.azahar_profile and not a.azahar_2127:
+                parser.error(t("Confirmer Azahar officiel 2127.1.1 avec --azahar-2127. Exclure RF et Citra.",
+                               "Confirm official Azahar 2127.1.1 with --azahar-2127. Exclude RF and Citra."))
             text = module.preview(a.ini,a.goal,a.lang)
             print(text)
             if a.export:

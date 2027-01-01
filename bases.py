@@ -64,7 +64,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def fetch(url,cap):
     parsed=urlsplit(url)
     if parsed.scheme!="https" or parsed.netloc not in {"raw.githubusercontent.com","www.emuready.com"}: raise ValueError("Source non autorisée")
-    req=urllib.request.Request(url,headers={"User-Agent":"RP6Atelier/3.4-dev","Accept-Encoding":"identity"})
+    req=urllib.request.Request(url,headers={"User-Agent":"RP6Atelier/3.5-dev","Accept-Encoding":"identity"})
     with urllib.request.build_opener(NoRedirect).open(req,timeout=12) as res:
         data=res.read(cap+1)
         if not data or len(data)>cap or b"\0" in data: raise ValueError("Réponse vide, binaire ou trop volumineuse")

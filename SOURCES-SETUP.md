@@ -18,7 +18,7 @@ A global setting supplies a default. Built-in compatibility rules can adjust beh
 | Official Dolphin · GFX.ini | Cap at 2×, retain 1× and use 1× for Auto | 2× | 1× |
 | PPSSPP · ppsspp.ini | 3× PSP | 4× PSP | 2× PSP |
 
-For Dolphin, the checklist also recommends disabling extra anti-aliasing where supported by the export (MSAA 1 and SSAA off). PPSSPP changes concern global rendering resolution only. These are starting points chosen for this project. The upstream references establish which settings exist. They do not establish measured speed, temperature or battery gains on an 8 GB Retroid Pocket 6.
+For Dolphin, the checklist also recommends disabling extra anti-aliasing where supported by the export (MSAA 1 and SSAA off). PPSSPP changes concern rendering resolution only. The [game adapter](SOURCES-PPSSPP.md) can also use an existing exported game profile. See [Azahar](SOURCES-AZAHAR.md) for additional global controls. These are starting points chosen for this project. The upstream references establish which settings exist. They do not establish measured speed, temperature or battery gains on an 8 GB Retroid Pocket 6.
 
 ## Project references
 

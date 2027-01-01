@@ -6,6 +6,10 @@ This source-only experiment targets [PPSSPP v2.0.2](https://github.com/hrydgard/
 
 The match is intentionally narrow. Usable memory and Android properties cannot certify a hardware variant. A different manufacturer spelling or uninitialized screen dimensions can leave the stock default unchanged. A 1080p external display might report the same dimensions. The hook changes a default callback only. Existing INI selections and per-game overrides remain under PPSSPP control. The experiment has no live thermal controller or frame-rate override.
 
+## Selecting a build default
+
+Use the generator's optional `--goal balanced` (3×), `--goal battery` (keep 2×) or `--goal quality` (4×). The latter increases the rendering workload. The checks run each choice against the same identity and fallback cases. Avoid interpreting these choices as tested recommendations. Use the desktop INI presets for ordinary comparisons without a rebuild.
+
 ## Reproduce the host checks
 
 Use a C++17 compiler and Python 3 on Linux. Obtain a clean checkout of the pinned version from the PPSSPP project. From this directory run the following commands, replacing the source path as needed.
