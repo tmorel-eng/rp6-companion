@@ -1,7 +1,7 @@
 name: Real converter checks
 on:
   push:
-    branches: ['fix/v4-*']
+    branches: ['fix/v4-*', 'feature/dolphin-batch', 'feature/nintendo-batch', 'feature/all-games-batch']
   workflow_dispatch:
 permissions:
   contents: read
@@ -57,6 +57,8 @@ jobs:
           $tool = (Get-ChildItem "$dir\dolphin" -Recurse -Filter DolphinTool.exe | Select-Object -First 1).FullName
           Write-Host "DolphinTool $((Get-FileHash $tool).Hash)"
           "DOLPHIN_TEST=$tool" >> $env:GITHUB_ENV
+          "SEVENZIP_TEST=$((Get-Command 7z.exe -ErrorAction Stop).Source)" >> $env:GITHUB_ENV
+          "DOLPHIN_FULL_TEST=1" >> $env:GITHUB_ENV
       - name: Refuse chdman 0.264 before conversion
         run: |
           if (!(Test-Path $env:CHDMAN_OLD_TEST)) { throw 'Missing chdman 0.264' }
@@ -78,7 +80,7 @@ jobs:
       - name: Regression suite
         run: python -m unittest discover -q
       - name: Build and smoke-test the portable Windows pilot
-        if: github.ref == 'refs/heads/fix/v4-04-recheck'
+        if: github.ref == 'refs/heads/fix/v4-04-recheck' || github.ref == 'refs/heads/feature/dolphin-batch' || github.ref == 'refs/heads/feature/nintendo-batch' || github.ref == 'refs/heads/feature/all-games-batch'
         run: |
           python -I -m pip --isolated install --only-binary=:all: --require-hashes -r windows-build.txt
           if ($LASTEXITCODE -ne 0) { throw 'Build prerequisites failed' }
@@ -87,7 +89,7 @@ jobs:
           Move-Item RP6-Companion-*-Windows-x64.zip RP6-Companion-Conversion-Pilot-Windows-x64.zip
           Write-Host "Portable ZIP SHA-256 $((Get-FileHash RP6-Companion-Conversion-Pilot-Windows-x64.zip).Hash)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.ref == 'refs/heads/fix/v4-04-recheck'
+        if: github.ref == 'refs/heads/fix/v4-04-recheck' || github.ref == 'refs/heads/feature/dolphin-batch' || github.ref == 'refs/heads/feature/nintendo-batch' || github.ref == 'refs/heads/feature/all-games-batch'
         with:
           archive: false
           path: RP6-Companion-Conversion-Pilot-Windows-x64.zip

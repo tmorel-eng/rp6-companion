@@ -2,6 +2,55 @@
 
 [English guide](GUIDE.md) · [Sources](SOURCES.md)
 
+## Vérifier tous mes jeux sur PC
+
+Extrais tout le ZIP Windows hors ligne dans un nouveau dossier et lance **Start_Windows.bat**. La console peut rester débranchée.
+
+1. Dans **Audit PC**, choisis les téléchargements terminés et un dossier de résultats séparé. Clique sur **Vérifier tous mes jeux**. Le premier clic lance automatiquement l’audit. Le lot suit le filtre affiché. Pour toute la bibliothèque, vide **Recherche** et choisis **Tous**.
+2. Vérifie les chemins proposés. La détection explore les emplacements habituels de Windows sans lancer de programme. Utilise **Parcourir** en cas de doute ou si plusieurs installations existent. Indique **7z.exe** pour les archives et **DolphinTool.exe** pour la GameCube et la Wii. Le contrôle des autres fichiers fonctionne même sans les émulateurs.
+3. **Mémoriser** enregistre les chemins dans `%LOCALAPPDATA%\RP6-Companion\emulators.json`. Démarrer le lot les enregistre aussi. Un champ enregistré vide le reste jusqu’à **Détecter** ou **Parcourir**. **OK** indique que le chemin a été trouvé. Vérifie la provenance des programmes.
+4. Si tu veux aussi lancer les jeux, coche **Essayer aussi le chargement sur PC**. Décoche les cases **Essai PC** des émulateurs à écarter. Le chargement est désactivé à chaque ouverture. Clique sur **Vérifier le lot**. Dans le rapport HTML, CSV ou JSON local, lis séparément le contrôle du fichier et le résultat du chargement.
+
+| Programme | Contrôle des fichiers |
+| --- | --- |
+| DolphinTool · GameCube et Wii | Vérification du disque et avertissements NKit, sans lancer le jeu. |
+| Eden · Switch | Tables NSP et XCI et certaines empreintes NCA comparées aux noms des fichiers. Extensions, jeux de base ambigus, NSZ et XCZ à examiner. Switch 2 exclue. |
+| Azahar · 3DS | Structure des 3DS, CCI et CXI pris en charge et empreintes de certaines parties exécutables. Aucun CIA installé. |
+| Cemu · Wii U | Index et somme de contrôle WUA, signatures et taille WUD, références des secteurs WUX ou dossier de base avec code, content, meta et un seul RPX. |
+| PCSX2 · PS2 | Structure des ISO, BIN, IMG et CSO pris en charge, cible BOOT2 et exécutable. CHD, ZSO et jeux multipistes à examiner. |
+| PPSSPP · PSP | Structure du disque ISO ou CSO pris en charge, métadonnées et en-tête de démarrage. Lecture de tous les blocs CSO pris en charge. PBP et ZSO à examiner. |
+| RPCS3 · PS3 | ISO de disque compatible ou dossier avec `PS3_DISC.SFB`, `PS3_GAME/PARAM.SFO` et `PS3_GAME/USRDIR/EBOOT.BIN`. Pour les PKG, contrôle de l’en-tête et des limites du paquet sans installation. |
+
+**Référence locale** apparaît séparément dans le rapport. Même si tu décoches les essais de lancement, le lot peut lire les bases déjà présentes à côté des exécutables que tu as sélectionnés. Il ne télécharge aucune base et ne pilote pas les menus.
+
+- PCSX2 fournit `resources/RedumpDatabase.yaml`. Le lot compare la taille et le MD5 des ISO PS2 à piste unique. Pour vérifier manuellement un disque, ouvre ses propriétés dans PCSX2 puis **Résumé → Vérifier**.
+- PPSSPP fournit `assets/redump.csv`. Le lot compare l’identifiant, la taille, le CRC32 et le SHA-1 du disque logique PSP en ISO ou CSO. La fiche du jeu propose aussi le calcul du CRC.
+- RPCS3 peut disposer de `redump.dat` et de catalogues `psn_*.dat` sous `portable/config` ou `config`. Le lot compare taille et MD5 des ISO et PKG admissibles. Pour les dossiers de disques PS3, RPCS3 peut comparer les fichiers à une référence IRD correspondante dans son interface.
+
+Une correspondance identifie une copie connue de la base locale. Une autre révision, un jeu modifié ou une base incomplète peuvent expliquer une absence de correspondance. Aucun de ces résultats ne change les critères de lancement ou de conservation. Pour aller plus loin sur Wii U, ouvre le gestionnaire de titres de Cemu et choisis le contrôle d’intégrité par clic droit. Eden propose aussi un contrôle d’intégrité dans la liste des jeux. Ces deux contrôles manuels restent indépendants du lot.
+
+**Avant les essais**, ferme les émulateurs et choisis uniquement des jeux de confiance. Garde chaque distribution complète. Azahar, Cemu et PPSSPP utilisent des profils temporaires. Prévois des copies portables de test déjà configurées pour Eden (`user`), PCSX2 (`portable.txt`, `inis/PCSX2.ini` et copie distincte du BIOS) et RPCS3 (`portable` avec firmware et chemins par défaut). Elles peuvent modifier leur profil et accéder au réseau. Si Eden réclame des clés, passe cet essai. Ne partage jamais tes clés. Un problème de configuration reconnu suspend les essais de cet émulateur pour le reste du lot. Les contrôles de fichiers continuent.
+
+Le lot observe chaque titre admissible pendant 35 secondes au maximum. Il peut forcer la fermeture de son processus de test. Si le journal manque, date d’un ancien essai ou si le délai expire, le résultat peut rester indéterminé. Un chargement détecté ne garantit ni la jouabilité ni la fluidité sur la Pocket 6. Pour les dossiers, l’empreinte SHA-256 couvre uniquement le RPX ou EBOOT.BIN. Ces contrôles ne prouvent ni l’authenticité ni l’intégrité complète du jeu.
+
+**Extraction** limitée à une image par archive 7z ou ZIP, sans lien, mot de passe, volumes fractionnés ni archive imbriquée. Prévois la taille de la plus grande image plus 512 Mio libres et une marge pour les essais et les copies conservées. La limite est de 64 Gio par image et de 9 Gio pour Dolphin. Les originaux restent en place. **Garder les copies après contrôle** place les extractions acceptées dans `images`. Seul Dolphin peut conserver certains avertissements dans `review`. Aucun jeu n’est converti ni transféré.
+
+## Contrôle par lot des jeux GameCube et Wii
+
+Si votre ZIP contient **Start_Windows.bat** et **runtime**, extrayez tout dans un nouveau dossier et lancez **Start_Windows.bat**. Ce paquet hors ligne contient Python. Vous utiliserez les copies de Dolphin et de 7-Zip que vous avez déjà installées.
+
+1. Dans **Audit PC**, choisissez le dossier de jeux puis un dossier de résultats séparé, en dehors du premier. Cliquez sur **Auditer**. Limitez le premier essai à un titre avec **Recherche**.
+2. Cliquez sur **Lot Dolphin**. Vérifiez le nombre de candidats du filtre. Indiquez **DolphinTool.exe** dans le dossier complet de [Dolphin](https://fr.dolphin-emu.org/download/) et **7z.exe** dans le dossier de [7-Zip](https://www.7-zip.org/) si des archives sont présentes. Utilisez des logiciels de confiance à jour. Vous pouvez aussi sélectionner Dolphin.exe ou 7zFM.exe pour désigner leur dossier.
+3. Cliquez sur **Vérifier le lot**. Le rapport HTML s’ouvre à la fin. Les versions CSV et JSON restent dans le même dossier. Le bouton **Arrêter** conserve le bilan partiel. Pour lancer ensuite le lot complet, effacez la recherche et choisissez **Tous**.
+
+Seules les images ISO, GCM, RVZ, WBFS, GCZ, WIA, CISO ou NKit et les archives 7z ou ZIP à un seul fichier candidat sont examinées. Les ISO sans en-tête GameCube ou Wii sont ignorées. Pour certains autres systèmes, le rapport propose un émulateur PC selon l’extension du fichier unique ou l’en-tête de l’ISO. La ligne reste ignorée et le jeu reste à tester. Les WBFS fractionnés, les archives protégées, les liens, les chemins ambigus, les lots multifichiers et les images de plus de 9 Gio sont écartés ou signalés. L’image est décompressée sans reprendre le chemin interne de l’archive. Comptez sa taille annoncée plus 512 Mio libres sur le disque des résultats. L’application lit aussi les empreintes des fichiers, ce qui peut prendre plusieurs minutes par jeu.
+
+Les originaux restent à leur place. Par défaut, la copie temporaire est supprimée après chaque contrôle. Cochez **Garder les images extraites après vérification** pour conserver, dans le nouveau dossier du lot, les copies sans problème signalé dans `images` et celles accompagnées d’un avertissement reconnu dans `review`. Un nouvel essai peut créer une autre copie. Les échecs et les contrôles interrompus ne publient aucune image. Aucun reçu de conversion ni transfert automatique n’est créé.
+
+Ne sélectionnez que des téléchargements terminés. Le lot écarte notamment `EN COURS`, `Torrent-Migration-Test`, les fichiers temporaires et ceux modifiés il y a moins d’une minute. Ces précautions et la comparaison des empreintes ne remplacent pas le contrôle du client de téléchargement. RP6 Companion n’interroge pas qBittorrent.
+
+**À examiner** peut indiquer une image NKit jouable, des octets supplémentaires en fin d’archive, un manque de place ou un diagnostic incomplet. Consultez les détails. La conversion automatique d’une source NKit reconnue reste bloquée, même si le jeu démarre. Convertir cette image en RVZ ne restaure pas le disque original. **Aucun problème signalé** décrit le contrôle de DolphinTool. Seul un essai dans l’émulateur permet de juger la jouabilité. Il faudra encore mesurer les performances sur la Pocket 6.
+
 ## Démarrer avec l’application Windows prête à l’emploi
 
 1. Si vous avez déjà **RP6-Companion-3.5-dev-Windows-x64.zip**, passez directement à l’étape 2. Sinon, connectez-vous à GitHub, ouvrez une [compilation Windows réussie](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml) et téléchargez ce ZIP dans **Artifacts**.

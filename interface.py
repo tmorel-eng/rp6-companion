@@ -21,6 +21,9 @@ import bibliotheque as lib
 import diagnostic_usb as usb
 import gallery
 import device_rp6
+import dolphin_batch
+import nintendo_batch
+import batch_dialog
 import benchmark_ui
 import coach_ui
 import pocket
@@ -371,6 +374,7 @@ def show(r, *, check_output=None):
     row=line(pc)
     for name,var in zip(["PS2 DVD","Repérer les doublons","Wii U (WUA / WUX)"],flags):
         check(row,name,var)
+    verify_row=row
     hint(pc,"Les conversions Nintendo sont facultatives. Valide chaque format sur la Retroid avant de lancer un lot.")
     jobs=[]
     last=None
@@ -387,7 +391,7 @@ def show(r, *, check_output=None):
         table.delete(*table.get_children())
         for i,e in matches():
             table.insert("","end",iid=str(i),values=(r.NAMES.get(e.system,e.system),e.method or "—",tr(e.status),r.gib(e.effective()),e.path))
-    def audit():
+    def audit(after=None):
         args=scan_args()
         options=opts()
         root,out,*scan_flags=args
@@ -409,6 +413,8 @@ def show(r, *, check_output=None):
             filter_var.set(tr("Tous"))
             search.set("")
             refresh()
+            if after and not cancel.is_set() and args==scan_args():
+                win.after_idle(safe(after))
         run("Audit",do,done)
     row=line(pc)
     btn(row,"Auditer",audit,True)
@@ -458,6 +464,94 @@ def show(r, *, check_output=None):
     btn(actions,"Convertir la ligne",lambda: convert(False),True)
     btn(actions,"Convertir le lot filtré",lambda: convert(True))
     btn(actions,"Préparer un profil",lambda: from_pc(picked()))
+    seven_path=tk.StringVar()
+    def dolphin_group():
+        if busy: return
+        if not last or last!=scan_args():
+            raise ValueError("Lancer un audit avec les options actuelles.")
+        root,out=last[:2]
+        paths=dolphin_batch.candidates(e for _,e in matches())
+        if not paths:
+            raise ValueError(dolphin_batch.msg("empty",lang))
+        def local(fr,en): return en if lang=="en" else fr
+        d,z=dolphin_batch.find_tools(tools["dolphin"].get().strip(),seven_path.get().strip())
+        exe=tk.StringVar(value=d)
+        unlz=tk.StringVar(value=z)
+        keep=tk.BooleanVar(value=False)
+        dialog=tk.Toplevel(win)
+        dialog.title(tr("Lot Dolphin"))
+        dialog.transient(win)
+        form=ttk.Frame(dialog,padding=14)
+        form.pack(expand=True,fill="both")
+        def note(text):
+            ttk.Label(form,text=text,wraplength=605,justify="left").pack(anchor="w",pady=4)
+        note(str(len(paths))+local(" fichier(s) du filtre actuel. Utilise uniquement des téléchargements terminés.",
+                                   " file(s) in this filter. Only check finished downloads."))
+        note(local("Contrôle local des images GameCube et Wii, sans lancer les jeux. Les archives 7z et ZIP doivent contenir une seule image.",
+                   "Local GameCube and Wii disc checks without launching games. Each 7z or ZIP must contain a single image."))
+        pick(form,"DolphinTool",exe)
+        pick(form,"7-Zip (7z.exe)",unlz)
+        note(local("Choisis les outils de tes installations de confiance. Les originaux restent en place. Une seule image est décompressée à la fois.",
+                   "Select tools from trusted installations. Originals stay in place. Only one image is unpacked at a time."))
+        ttk.Checkbutton(form,variable=keep,text=local("Garder les images extraites après vérification",
+                                                     "Keep extracted images after verification")).pack(anchor="w",pady=5)
+        note(local("Par défaut, seule la vérification est conservée. Si la case est cochée, les images sans anomalie vont dans images et les avertissements reconnus dans review. Les échecs restent sans copie.",
+                   "By default only reports are saved. If enabled, clear images go to images and recognized warnings to review. Failed checks leave no copy."))
+        note(str(out))
+        def start():
+            if busy: return
+            tool,seven=dolphin_batch.find_tools(exe.get().strip(),unlz.get().strip())
+            if not Path(tool).is_file():
+                raise ValueError(dolphin_batch.msg("nodolphin",lang))
+            if any(Path(p).suffix.lower() in dolphin_batch.arc.ARCHIVES for p in paths):
+                if not Path(seven).is_file():
+                    raise ValueError(dolphin_batch.msg("no7z",lang))
+            else:
+                seven=""
+            tools["dolphin"].set(tool)
+            if seven: seven_path.set(seven)
+            retain=keep.get()
+            dialog.destroy()
+            def process():
+                return dolphin_batch.run(root,out,paths,tool,seven,keep=retain,lang=lang,
+                                         stop=cancel.is_set,say=say)
+            def done(result):
+                page,records=result
+                say(f"{len(records)} / {len(paths)}  •  {page}")
+                if not cancel.is_set():
+                    openpath(page)
+            run("Lot Dolphin",process,done)
+        controls=line(form)
+        btn(controls,"Vérifier le lot",start,True)
+        btn(controls,"Annuler",dialog.destroy)
+        dialog.grab_set()
+    btn(actions,"Lot Dolphin",dolphin_group,True)
+    def all_games():
+        if busy: return
+        if not last or last!=scan_args():
+            audit(all_games)
+            return
+        root,out=last[:2]
+        paths=nintendo_batch.candidates(e for _,e in matches())
+        if not paths:
+            raise ValueError(nintendo_batch.msg("empty",lang))
+        language=lang
+        def submit(selected,seven,launch,keep,trial_names):
+            if selected.get("Dolphin"):
+                tools["dolphin"].set(selected["Dolphin"])
+            seven_path.set(seven)
+            def process():
+                return nintendo_batch.run(root,out,paths,seven,tools=selected,keep=keep,launch_games=launch,trial_names=trial_names,
+                                          lang=language,stop=cancel.is_set,say=say)
+            def done(result):
+                page,records=result
+                say(f"{len(records)} / {len(paths)}  •  {page}")
+                if not cancel.is_set():
+                    openpath(page)
+            run("Vérifier tous mes jeux",process,done)
+        hints={"7-Zip":seven_path.get().strip(),"Dolphin":tools["dolphin"].get().strip()}
+        batch_dialog.show(win,root,out,paths,language,submit,hints=hints)
+    btn(verify_row,"Vérifier tous mes jeux",all_games,True)
     table=grid(pc,[("Console",95),("Format",74),("État",88),("Volume",90),("Source",580)])
     table.bind("<<TreeviewSelect>>",lambda e:say(picked().note or picked().target or picked().path) if table.selection() else None)
     titles=tk.StringVar()

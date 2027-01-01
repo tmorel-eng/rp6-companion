@@ -2,6 +2,55 @@
 
 [Guide en français](LISEZ-MOI.md) · [Evidence and limits](SOURCES.md) · [Report a finding](CONTRIBUTING.md)
 
+## Verify all my games on PC
+
+Extract the complete offline Windows ZIP into a new folder and run **Start_Windows.bat**. No handheld is required.
+
+1. In **PC scan**, choose a folder of finished downloads and a separate results directory. Choose **Verify all my games**. The first click runs the scan automatically. The batch covers the current filter. Clear the search and select **All** for the whole library.
+2. Check the suggested paths. Discovery searches common Windows locations without launching anything. Use **Browse** for missing or ambiguous installations. Choose **7z.exe** for archives and **DolphinTool.exe** for GameCube and Wii. Leave other paths blank if you only want file checks.
+3. **Save paths** stores the paths locally in `%LOCALAPPDATA%\RP6-Companion\emulators.json`. Starting a batch saves them too. A saved empty field stays empty until you use **Detect** or browse again. **OK** means the path was found. Check that you trust each program.
+4. Optionally select **Also try loading on PC** and uncheck any unwanted **PC trial** boxes. This option starts off each time. Choose **Verify batch**. Review the local HTML, CSV or JSON report for each title. Check the file result and the load result separately.
+
+| Program | Scope of local file checks |
+| --- | --- |
+| DolphinTool · GameCube and Wii | Disc verification and NKit warnings. File checks only. |
+| Eden · Switch | NSP and XCI tables and selected NCA hashes against filenames. Add-ons, ambiguous base games, NSZ and XCZ need review. Switch 2 is excluded. |
+| Azahar · 3DS | Supported 3DS, CCI and CXI layouts and selected executable hashes. No CIA installation. |
+| Cemu · Wii U | WUA index and checksum, WUD signatures and size, WUX sector references or a base folder with code, content, meta and one RPX. |
+| PCSX2 · PS2 | Supported ISO, BIN, IMG and CSO layouts, BOOT2 target and executable. CHD, ZSO and multi-track sets require review. |
+| PPSSPP · PSP | ISO or supported CSO disc structure, metadata and boot header. Every supported CSO block is read. PBP and ZSO require review. |
+| RPCS3 · PS3 | Supported disc ISO or folder with `PS3_DISC.SFB`, `PS3_GAME/PARAM.SFO` and `PS3_GAME/USRDIR/EBOOT.BIN`. PKG checks cover headers and bounds only. No package installation. |
+
+**Local reference** is separate from the load trial. The batch can read existing databases alongside selected executables even with trials disabled. It does not download catalogs or automate menu clicks.
+
+- PCSX2 ships `resources/RedumpDatabase.yaml`. Compare size and MD5 for single-track PS2 ISOs. For a manual disc check use game properties and **Summary → Verify** in PCSX2.
+- PPSSPP ships `assets/redump.csv`. Compare ID, size, CRC32 and SHA-1 of the logical PSP UMD for ISO and CSO. You can also calculate a CRC in the game information screen.
+- RPCS3 may have `redump.dat` and `psn_*.dat` in `portable/config` or `config`. Compare size and MD5 for eligible ISOs and PKGs. RPCS3 also offers a manual file comparison against a matching IRD for PS3 disc folders.
+
+A match identifies a known copy in the local database. A different revision, modified image or incomplete catalog can explain an unmatched file. These results never override the launch or retention checks. Cemu offers a separate integrity check in the title manager’s context menu. Eden offers one in the game list. Neither native menu is invoked by the batch.
+
+**Before a load trial**, close the emulators and use only trusted games. Keep each distribution complete. Azahar, Cemu and PPSSPP use temporary test profiles. Use dedicated, configured portable test copies for Eden (`user`), PCSX2 (`portable.txt`, `inis/PCSX2.ini` and a separate BIOS copy) and RPCS3 (`portable` with firmware and default paths). They can update these profiles and access the network. If Eden asks for keys, skip its trial. Never share keys. Recognized setup problems pause that emulator’s remaining trials while file checks continue.
+
+The batch observes one eligible title at a time for up to 35 seconds. It may force its own process to close. Missing or stale logs and timeouts can leave a trial inconclusive. A load signal cannot confirm gameplay or Pocket 6 performance. A folder’s SHA-256 covers only the RPX or EBOOT.BIN. File checks alone cannot prove completeness or authenticity.
+
+**Extraction** supports one image per 7z or ZIP without links, passwords, split volumes or nested archives. Allow the largest extracted file plus 512 MiB, extra room for trial data and any retained copies. Image limits are 64 GiB overall and 9 GiB for Dolphin. Originals stay in place. **Keep copies after checks** places accepted extractions in `images`. Only Dolphin can retain recognized warnings in `review`. No conversion or transfer occurs.
+
+## GameCube and Wii batch verification
+
+For the offline Windows build, extract the entire ZIP into a fresh folder and run **Start_Windows.bat** next to **runtime**. Python is included. Use current trusted installations of [Dolphin](https://dolphin-emu.org/download/) and [7-Zip](https://www.7-zip.org/).
+
+1. In the PC scan tab select a source folder and a separate results folder. Scan, then filter the list to one title for your first test.
+2. Choose **Dolphin batch**, check the number of candidates, and locate **DolphinTool.exe** in the complete Dolphin folder. Archives also require **7z.exe**. Selecting Dolphin.exe or 7zFM.exe locates the sibling utility.
+3. Choose **Verify batch**. Review the local HTML, CSV and JSON files. Stopping keeps partial results. Clear the search and select all formats for a full run.
+
+The batch checks ISO, GCM, RVZ, WBFS, GCZ, WIA, CISO and NKit images, either loose or in single-file 7z/ZIP archives. Only raw images with GameCube or Wii headers qualify. For some other systems the report suggests a PC emulator based on the single member’s extension or the ISO header. Such rows remain skipped and untested. The batch skips or flags split WBFS files, protected archives, links, unsafe names, multi-file archives and images over 9 GiB. One extracted image at a time needs its declared size plus 512 MiB of free space on the results drive. Multiple hash passes can take minutes.
+
+Originals stay in place. By default only reports remain. **Keep extracted images after verification** places clear copies in `images` and recognized warnings in `review`, in a fresh run directory. Repeated runs with this option can use more disk space. Failed and interrupted checks publish no image. No conversion receipt or automatic transfer is created.
+
+Only select finished downloads. The batch skips `EN COURS`, `Torrent-Migration-Test`, temporary files and files modified less than a minute ago. File age and hash checks cannot replace a download client's completion check. The tool does not contact qBittorrent.
+
+**Review** includes NKit images, archive tails, low space and incomplete diagnostics. Detected NKit sources are excluded from automatic conversion, including stale RVZ jobs. Wrapping NKit in RVZ preserves NKit. **No issue reported** describes the DolphinTool file check. Test gameplay and frame pacing separately on the handheld.
+
 ## Pocket guide and per-game files
 
 Open **Home → Pocket guide** without a console to browse the offline catalog. Use the search box or filter by platform. **Emulators** also works for PSP and 3DS. For a personal list, run **PC scan** or load your games first. Transfer the resulting private `rp6-games.json` to the [Android guide](https://github.com/tmorel-eng/rp6-companion/blob/develop/3.5/android/README.md) or import it in the HTML page. It contains only recognized edition IDs, their platform and a confirmation flag. Check IDs guessed from names. Missing games, unknown editions, extras and conflicts stay out of this list. The desktop library remains complete.

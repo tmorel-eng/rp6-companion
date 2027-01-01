@@ -4,6 +4,10 @@ Prepare a game library for the **Retroid Pocket 6 with 8 GB of RAM**. Review set
 
 **[Download the bilingual 3.5 sources](https://github.com/tmorel-eng/rp6-companion/archive/refs/heads/develop/3.5.zip)** · [English guide](https://github.com/tmorel-eng/rp6-companion/blob/develop/3.5/GUIDE.md) · [Guide en français](https://github.com/tmorel-eng/rp6-companion/blob/develop/3.5/LISEZ-MOI.md) · [Development and testing](https://github.com/tmorel-eng/rp6-companion/pulls)
 
+## Verify all my games on PC
+
+In this branch, **PC scan → Verify all my games** checks the filtered library in one pass, including single-image 7z and ZIP archives. It suggests and remembers local paths for 7-Zip and seven emulators. DolphinTool checks GameCube and Wii files. Eden, Azahar, Cemu, PCSX2, PPSSPP and RPCS3 also support optional short PC load trials. Check the [English guide](GUIDE.md) or [French guide](LISEZ-MOI.md) for portable test profiles, supported formats and [evidence limits](SOURCES.md). The older 3.5 download above predates this preview.
+
 ## Which version should I use?
 
 | Version | Language | What you get |

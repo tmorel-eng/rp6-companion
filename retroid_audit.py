@@ -37,8 +37,9 @@ EXT_HINT = {".nup":"switch2",".gcm":"gc",".wbfs":"wii",".wud":"wiiu",".wux":"wii
             ".vpk":"vita",".nds":"nds",".3ds":"3ds",".cia":"3ds",".cci":"3ds",".z64":"n64",".n64":"n64",
             ".v64":"n64",".gba":"gba",".gb":"gb",".gbc":"gbc",".nes":"nes",".sfc":"snes",".smc":"snes",".sms":"md",".md":"md"}
 CD_SYSTEMS = {"ps1","ps2","dc","saturn","segacd","pcecd"}
+EXT_HINT.update(dict.fromkeys((".cxi", ".3dsx", ".bcci", ".bcia", ".bcxi", ".zcci", ".zcia", ".zcxi", ".z3dsx"), "3ds"))
 OPT = {".chd",".rvz",".cso",".wua",".wux"}
-GAME_EXT = set(EXT_HINT) | OPT | {".iso",".bin",".cue",".img",".ccd",".sub",".mdf",".mds",".pkg",".rap",".rif",
+GAME_EXT = set(EXT_HINT) | OPT | {".iso",".nkit",".bin",".cue",".img",".ccd",".sub",".mdf",".mds",".pkg",".rap",".rif",
           ".zip",".7z",".rar",".m3u",".m3u8",".gcz",".wia",".ciso",".pbp",".elf",".exe",".xex",".xbe",".wad",".zso",".dax"}
 RATES = {"rvz":(.20,.65),"cd":(.25,.55),"gdi":(.25,.55),"ps2dvd":(.20,.55),"cso":(.15,.55)}
 CUE_FILE = re.compile(r'^\s*FILE\s+(?:"([^"]+)"|(.+?))\s+(\S+)\s*$', re.I)
@@ -69,6 +70,47 @@ def path_hint(path,root):
         for k,vals in ALIASES.items():
             if norm(x) in vals: return k
     return "?"
+
+
+NKIT_NOTE = "NKit détecté. Garder l’image et la tester dans Dolphin. Une conversion RVZ ne restaure pas le disque d’origine."
+_DISC_CONTAINERS = {".gcz", ".rvz", ".wia", ".wbfs", ".ciso"}
+
+
+def nkit_name(filename):
+    """Conservative hint, also usable on archive member names before extraction."""
+    name = Path(filename).name.casefold()
+    return name.endswith(".nkit") or (
+        Path(name).suffix in _DISC_CONTAINERS | {".iso", ".gcm"}
+        and Path(name).stem.endswith(".nkit")
+    )
+
+
+def is_nkit(path):
+    """Check a name or raw disc marker. Container contents require Dolphin.
+
+    Dolphin VolumeDisc::IsNKit checks the *logical* disc at 0x200. The RVZ/WIA
+    header only duplicates the first 0x80 disc bytes. Never interpret random
+    compressed data at file offset 0x200 as a raw marker.
+    https://github.com/dolphin-emu/dolphin/blob/c0e9ed325a686c258f027355a357ca069d0a6229/Source/Core/DiscIO/VolumeDisc.cpp#L190-L193
+    """
+    path = Path(path)
+    if nkit_name(path):
+        return True
+    if path.suffix.casefold() in _DISC_CONTAINERS:
+        return False
+    with path.open("rb") as stream:
+        stream.seek(0x200)
+        return stream.read(4) == b"NKIT"
+
+
+def _check_disc_source(path, method):
+    # Also called when rechecking a pre-existing receipt or a stale UI job.
+    if method in {"rvz", "ps2dvd", "cso"} and is_nkit(path):
+        raise ValueError(NKIT_NOTE)
+    if method == "rvz" and path.suffix.casefold() not in {".iso", ".gcm"}:
+        raise ValueError("ISO non identifié de manière sûre ou conversion non prise en charge.")
+
+
 def iso_hint(path):
     """Identifie les en-têtes Nintendo et le répertoire racine ISO9660 (2048 octets)."""
     try:
@@ -101,6 +143,10 @@ def textfile(p):
     b=p.read_bytes()
     try: return b.decode("utf-8-sig")
     except UnicodeDecodeError: return b.decode("cp1252")
+def ps3_boot(path):
+    return tuple(s.casefold() for s in path.parts[-3:]) == ("ps3_game","usrdir","eboot.bin")
+
+
 def temporary_name(name):
     name=name.casefold()
     return name.startswith((".retroid-", ".rp6-work-")) or name.endswith((".part", ".crdownload", ".!qb"))
@@ -256,7 +302,9 @@ def scan(root, stop=lambda:False, say=lambda s:None, ps2=False, duplicates=False
         e=Entry(str(rel),sysid,size,"conserver")
         # Fichiers internes de jeux installés, y compris les .bin et .iso.
         parts={x.casefold() for x in (root.name,*rel.parts[:-1])}
-        if parts & {"ps3_game","usrdir","ps3_update","psp_game","sce_sys","sce_module","romfs","exefs","dev_hdd0","dev_flash","shadercache","mlc01"} or (sysid=="wiiu" and parts & {"code","content","meta"}):
+        if ps3_boot(rel) and not parts & {"dev_hdd0","dev_flash","ps3_update"}:
+            e.system="ps3"; e.status="manuel"; e.note="Dossier PS3 à vérifier avec RPCS3."
+        elif parts & {"ps3_game","usrdir","ps3_update","psp_game","sce_sys","sce_module","romfs","exefs","dev_hdd0","dev_flash","shadercache","mlc01"} or (sysid=="wiiu" and parts & {"code","content","meta"}):
             e.status="interne"; e.note="Fichier interne d'un jeu ou de l'émulateur ; ne pas convertir isolément."
         elif p in owners:
             e.status="piste"; e.note="Piste référencée par "+", ".join(str(x.relative_to(root)) for x in owners[p])
@@ -266,6 +314,8 @@ def scan(root, stop=lambda:False, say=lambda s:None, ps2=False, duplicates=False
             e.status="manuel"; e.note=invalid[p]
         elif p in playlists:
             e.status="manuel"; e.note="Référencé dans une playlist : conversion manuelle pour conserver l'organisation."
+        elif nkit_name(p) and ext not in {".iso", ".gcm"}:
+            e.status="manuel"; e.note=NKIT_NOTE
         elif ext in OPT:
             e.status="optimise"; e.note="Déjà compressé ; compatibilité de la variante à confirmer avec l'émulateur."
         elif ext in {".nsp",".xci",".nsz",".xcz",".wud"}:
@@ -289,7 +339,17 @@ def scan(root, stop=lambda:False, say=lambda s:None, ps2=False, duplicates=False
                 e.note=str(exc)
         elif ext==".iso" or ext==".gcm":
             magic=iso_hint(p)
-            if magic!="?" and sysid!="?" and sysid!=magic:
+            try:
+                nkit=is_nkit(p)
+            except OSError as exc:
+                warnings.append(f"{rel} — {exc}")
+                e.status="manuel"; e.note="ISO non identifié de manière sûre ou conversion non prise en charge."
+                entries.append(e)
+                continue
+            if nkit:
+                if magic in {"gc", "wii"}: e.system=magic
+                e.status="manuel"; e.note=NKIT_NOTE
+            elif magic!="?" and sysid!="?" and sysid!=magic:
                 e.status="manuel"; e.note=f"En-tête {NAMES[magic]} différent du dossier {NAMES[sysid]}"
             else:
                 if magic!="?": e.system=magic
@@ -317,7 +377,9 @@ def scan(root, stop=lambda:False, say=lambda s:None, ps2=False, duplicates=False
             e.status="manuel"; e.note="Conserver NSP/XCI ; NSZ/XCZ dépend de la version Eden et de la compression bloc."
         elif sysid in {"ps3","vita","xbox","xbox360"}:
             e.status="conserver"; e.note="Conserver le format pour la compatibilité."
-        elif ext in {".zip",".7z",".rar"}:
+        elif ext in {".zip",".7z"}:
+            e.status="manuel"; e.note="Archive à une seule image possible. Utiliser « Vérifier tous mes jeux »."
+        elif ext==".rar":
             e.status="manuel"; e.note="Archive : ne pas recomprimer ni extraire automatiquement (arcade/ROMs multiples)."
         elif ext not in GAME_EXT:
             e.status="annexe"; e.note="Autre fichier (sauvegarde, BIOS, image, documentation, etc.)."
@@ -542,6 +604,7 @@ def source_digest(root, path, method, titles, stop):
     src = nt.checked(root/path, root)
     if any(temporary_name(part) for part in src.parts):
         raise ValueError("Fichier temporaire ou chemin non sûr.")
+    _check_disc_source(src,method)
     if method=="wua":
         if not titles or not isinstance(titles,dict):
             raise ValueError("Aucun composant Wii U")
@@ -572,6 +635,7 @@ def convert_one(e,root,out,tools,stop,log):
     if previous and expected and previous!=expected:
         raise ValueError("Sortie différente du SHA-256 enregistré.")
     if not inside(src.resolve(),root) or any(linked(q) for q in (src,*src.parents) if inside(q,root)) or not src.is_file() or src.stat().st_size!=e.size: raise ValueError("Source modifiée depuis l'audit.")
+    _check_disc_source(src,e.method)
     if e.method in ("cd","gdi"):
         current=descriptor(src,root)
         if [str(q.relative_to(root)) for q in current]!=e.refs or src.stat().st_size+sum(q.stat().st_size for q in current)!=e.bundle_bytes: raise ValueError("Descripteur ou pistes modifiés depuis l'audit.")

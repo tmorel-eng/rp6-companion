@@ -1,5 +1,7 @@
 """English interface strings keyed by the original French labels."""
 LABELS = {
+    'Vérifier tous mes jeux':'Verify all my games',
+    'Lot Dolphin':'Dolphin batch','Vérifier le lot':'Verify batch',
     'Guide Pocket':'Pocket guide',
     'Profils par jeu':'Per-game profiles',
     'Android 13 et 17':'Android 13 and 17',
