@@ -171,6 +171,8 @@ Les services contactés voient l’adresse IP. Les références téléchargées 
 
 Choisir les outils tiers nécessaires dans **Utilitaires**. Ils ne sont pas inclus. Activer les options souhaitées avant l’audit, notamment pour la Wii U, la Switch ou la PS2.
 
+Chaque conversion vérifie son outil avant d’écrire le résultat. Utiliser chdman 0.265 ou plus récent et maxcso 1.13.0 ou plus récent. Pour les outils sans commande de version, utiliser les éditions vérifiées de [Dolphin 2612 x64](https://dl.dolphin-emu.org/releases/2612/dolphin-2612-x64.7z) et [ZArchive 0.1.2](https://github.com/Exzap/ZArchive/releases/tag/v0.1.2). Conserver les autres fichiers de l’archive avec DolphinTool. Les autres éditions, même plus récentes, peuvent être refusées. L’audit fonctionne sans ces outils.
+
 | Entrée reconnue | Sortie et outil |
 |---|---|
 | GameCube ou Wii, ISO/GCM | RVZ avec [DolphinTool](https://dolphin-emu.org/download/) |

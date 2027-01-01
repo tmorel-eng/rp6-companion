@@ -158,6 +158,19 @@ class AuditTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "0.265"):
                 r.check_converter("chdman", "tool", io.StringIO())
 
+    def test_unrecognized_build(self):
+        path = self.file("wrong.exe", b"unknown")
+        for key in r.PINNED_TOOLS:
+            with self.assertRaisesRegex(ValueError, "empreinte inconnue"):
+                r.check_converter(key, path, io.StringIO())
+
+    @unittest.skipUnless(os.environ.get("DOLPHIN_TEST"), "Real Windows tool bundle not configured")
+    def test_converter_builds(self):
+        import sys
+        for key in ("dolphin", "maxcso", "zarchive"):
+            with self.subTest(key=key):
+                r.check_converter(key, os.environ[key.upper() + "_TEST"], sys.stdout)
+
     def test_tool_missing(self):
         self.gc(); e=r.scan(self.root)[0][0]
         self.assertEqual(r.convert_one(e,self.root,self.out,{},lambda:False,io.StringIO())[0],"outil absent")
