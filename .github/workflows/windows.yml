@@ -1,0 +1,112 @@
+name: Portable Windows app
+on:
+  push:
+    branches: [develop/comparaison-conversions, main]
+  workflow_dispatch:
+# Keep just the newest build for each preview branch.
+concurrency:
+  group: rp6-packaging-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/develop/comparaison-conversions' }}
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: '1'
+jobs:
+  desktop:
+    name: Linux desktop and bilingual reports
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends python3-tk xvfb xauth
+      - run: /usr/bin/python3 -m unittest discover -v
+      - name: Exercise Tk and both HTML layouts on synthetic records
+        run: |
+          out="$RUNNER_TEMP/rp6 smoke"
+          xvfb-run -a /usr/bin/python3 windows_portable.py --autotest "$out"
+          for lang in en fr; do
+            page=("$out/$lang"/exemple-*.html)
+            url=$(/usr/bin/python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).as_uri())' "${page[0]}")
+            for width in 1366 480; do
+              google-chrome --headless --disable-background-networking --no-first-run \
+                --window-size="$width,800" --dump-dom "$url#fiche-2" > "$out/dom"
+              grep -q 'id="count"[^>]*>8 / 8<' "$out/dom"
+              grep -q 'href="#fiche-2"[^>]*aria-current="true"' "$out/dom"
+              if [ "$width" = 480 ]; then grep -q 'class="js detail"' "$out/dom"; fi
+            done
+          done
+  portable:
+    name: Windows x64 executable
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - run: python -m unittest discover -v
+      - name: Install verified build wheels
+        run: |
+          python -I -m pip --isolated install --only-binary=:all: --require-hashes -r windows-build.txt
+      - run: python construire_windows.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          archive: false
+          path: RP6-Companion-*-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
+  offline:
+    name: Windows x64 verified runtime and offline ZIP
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Test source launcher
+        run: cmd /d /c Start_Windows.bat --self-test
+      - name: Create offline bundle
+        run: cmd /d /c Start_Windows.bat --portable
+      - name: Extract and verify the exact package
+        run: |
+          $zip = Get-Item RP6-Companion-*-Offline-Windows-x64.zip
+          $dest = Join-Path $env:RUNNER_TEMP 'RP6 test & vérification'
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dest
+          Set-Location -LiteralPath (Join-Path $dest 'RP6-Companion')
+          cmd /d /c Start_Windows.bat --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Offline self-test failed' }
+          Get-Item -Path 'runtime/*.tar.gz' | Rename-Item -NewName 'missing.fixture'
+          cmd /d /c Start_Windows.bat --self-test
+          if ($LASTEXITCODE -eq 0) { throw 'The offline launcher accepted a missing runtime' }
+          exit 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          archive: false
+          path: RP6-Companion-*-Offline-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
+      - name: Test the independent local EXE builder
+        run: |
+          cmd /d /c Start_Windows.bat --build
+          if ($LASTEXITCODE -ne 0) { throw 'Local EXE build failed' }
+          if (-not (Test-Path -LiteralPath 'RP6-Companion/RP6-Companion.exe')) { throw 'EXE missing' }
+      - name: Run the published folder after the temporary runtime has been removed
+        run: |
+          $exe = (Resolve-Path -LiteralPath 'RP6-Companion/RP6-Companion.exe').Path
+          $out = Join-Path $env:RUNNER_TEMP 'Local EXE check'
+          $proc = Start-Process -FilePath $exe -WorkingDirectory $env:RUNNER_TEMP -ArgumentList ('--autotest "' + $out + '"') -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw 'Published EXE self-test failed' }
+          if (-not (Test-Path -LiteralPath (Join-Path $out 'succes.txt'))) { throw 'Missing success marker' }
+          foreach ($lang in 'fr','en') {
+            foreach ($ext in 'html','json','csv') {
+              $files = @(Get-ChildItem -LiteralPath (Join-Path $out $lang) -Filter "exemple-*.$ext")
+              if ($files.Count -ne 1 -or $files[0].Length -eq 0) { throw "Missing $lang $ext report" }
+            }
+          }

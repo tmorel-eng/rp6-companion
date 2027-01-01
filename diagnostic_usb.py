@@ -1,19 +1,27 @@
-"""Contrôle facultatif par USB. Aucune commande root, aucun réglage système modifié."""
+"""Optional USB observation without root, system changes or forced app stops.
+
+The on-disk report keeps stable French keys and labels. The presentation layer
+can render the labels in English without rewriting the user's observations.
+See SOURCES-USB.md for semantics, sources and limitations.
+"""
 from __future__ import annotations
+from datetime import datetime
 import hashlib
 import json
 from pathlib import Path
 import re
 import struct
+from statistics import median
 import subprocess
 import time
 import uuid
+from lanceurs_usb import accepted
 from nintendo import check_stop, filehash
 
 FOLDER = "/sdcard/RP6_Test"
 TRANSFER = {".wua",".wux",".wud",".nsz",".xcz",".xci",".nsp",".rvz",".chd",".cso"}
 PATTERN = r"(?:[a-zA-Z][a-zA-Z0-9_]*\.)+[A-Za-z][A-Za-z0-9_]*"
-EMUS = re.compile("aenu|aps3e|eden|cemu|dolphin|suyu|yuzu|retroarch|aether|nethersx|ppsspp|duckstation|azahar|vita3k|rpcs3|armsx3|melonds|flycast|sudachi|citra|redream|mupen|drastic|emuco",re.I)
+EMUS = re.compile("aenu|aps3e|eden|cemu|dolphin|suyu|yuzu|retroarch|aether|nethersx|ppsspp|duckstation|azahar|lime3ds|vita3k|rpcs3|armsx3|melonds|flycast|sudachi|citra|redream|mupen|drastic|emuco",re.I)
 
 def package(value):
     if not re.fullmatch(PATTERN,value) or len(value)>180:
@@ -22,7 +30,7 @@ def package(value):
 
 def number(pattern, text):
     hit = re.search(pattern,text,re.M)
-    return int(hit.group(1)) if hit else None
+    return int(hit.group(1)) if hit and len(hit.group(1))<=19 else None
 
 def memory(system, app):
     data = {}
@@ -35,6 +43,24 @@ def memory(system, app):
     data["PSS_Mio"] = None if pss is None else round(pss/1024,1)
     return data
 
+def _process_memory(text,target,pids):
+    """Only keep a single process whose reported name and PID match."""
+    headers=re.findall(r"MEMINFO in pid (\d+) \[([^\]\r\n]+)\]",text)
+    if headers:
+        if len(headers)!=1 or headers[0][1]!=target: return ""
+        if pids and headers[0][0] not in {str(pid) for pid in pids}: return ""
+    if len(re.findall(r"TOTAL PSS:",text))>1: return ""
+    return text
+
+def _app_version(text,pkg):
+    # Some builds of dumpsys include sections for other packages.
+    blocks=re.split(r"(?m)^\s*Package \[([^\]]+)\]",text)
+    if len(blocks)>1:
+        text=next((body for name,body in zip(blocks[1::2],blocks[2::2]) if name==pkg),"")
+    ver=re.search(r"(?m)^\s*versionName=([^\r\n]{1,100})\r*$",text)
+    code=number(r"^\s*versionCode=(\d{1,19})\b",text)
+    return (ver.group(1).strip() if ver else None),code
+
 def _render_process(pkg):
     # Source : aenu1/aps3e, app/src/main/AndroidManifest.xml (EmulatorActivity).
     if re.fullmatch(r"aenu\.aps3e(?:\.[A-Za-z0-9_]+)*",pkg):
@@ -42,7 +68,7 @@ def _render_process(pkg):
     return None
 
 def _exit_entries(raw,pkg):
-    # Les numéros d'ordre ne sont pas stables. Ne jamais journaliser la sortie brute.
+    # Indices change between snapshots. Never log the full dump.
     allowed={pkg,_render_process(pkg)}
     found=set()
     for chunk in re.split(r"ApplicationExitInfo\s+#\d+\s*:?",raw)[1:]:
@@ -62,11 +88,43 @@ def _history_available(text):
         return False
     return bool(re.search(r"ACTIVITY MANAGER PROCESS EXIT INFO|ApplicationExitInfo\s+#|Historical Process Exit",text,re.I))
 
+def _timestamp(value):
+    try:
+        return datetime.strptime(value.replace("T"," "),"%Y-%m-%d %H:%M:%S.%f")
+    except ValueError:
+        return None
+
+def _fresh_exits(previous,current,pkg,begin,end,elapsed,seen,visible):
+    """Use the Android clock for both endpoints and for exit timestamps."""
+    if not (_history_available(previous) and _history_available(current) and begin and end):
+        return set(),False
+    if end<begin or abs((end-begin).total_seconds()-elapsed)>5:
+        return set(),False
+    # Android may update a reason after the fact or renumber the entries.
+    before={entry[:3] for entry in _exit_entries(previous,pkg)}
+    events=set()
+    reliable=True
+    for event in _exit_entries(current,pkg):
+        stamp,pid,proc,_=event
+        if event[:3] in before: continue
+        ts=_timestamp(stamp)
+        if ts is None:
+            reliable=False
+            continue
+        if not begin<=ts<=end: continue
+        # aPS3e's emulator process can die before the first frame.
+        pids=seen.get(proc,set())
+        if proc==pkg and not visible: continue
+        if pid not in pids and not (proc==_render_process(pkg) and visible and not pids):
+            continue
+        events.add(event)
+    return events,reliable
+
 def _process_ids(text):
     return {int(pid) for pid in text.split() if re.fullmatch("[1-9][0-9]{0,8}",pid)}
 
 def frame(data):
-    """Petit échantillon de la zone centrale. Refuse les formats de pixel inconnus."""
+    """Sample the central area of the frame. Reject unknown pixel formats."""
     if len(data)<16: return None
     w,h,fmt=struct.unpack_from("<III",data)
     offset=len(data)-4*w*h
@@ -80,14 +138,17 @@ def frame(data):
     return sum(v<18 for v in sample)/len(sample)>.98,hashlib.sha256(sample).digest()
 
 def _front(raw,pkg):
-    lines=[x for x in raw.splitlines() if re.search(r"(?:mResumedActivity|topResumedActivity|ResumedActivity|mCurrentFocus)\s*[:=]",x)]
-    if not lines:
-        return None,None
-    for line in lines:
-        m=re.search(r"(?<![\w.])"+re.escape(pkg)+r"/([\w.$]+)",line)
-        if m:
-            return True,m.group(1).split(".")[-1]
-    return False,None
+    # A resumed secondary window need not be the focused one.
+    for tag in ("mCurrentFocus","topResumedActivity","mResumedActivity","ResumedActivity"):
+        lines=re.findall(r"(?m)^\s*"+tag+r"\s*[:=]([^\r\n]*)",raw)
+        if not lines: continue
+        owners=[re.search(r"(?<![\w.])([\w.]+)/([\w.$]+)",s) for s in lines]
+        if any(m is None for m in owners): return None,None
+        components={m.groups() for m in owners}
+        if len(components)!=1: return None,None
+        owner,activity=components.pop()
+        return (True,activity.split(".")[-1]) if owner==pkg else (False,None)
+    return None,None
 
 def foreground(raw,pkg):
     return _front(raw,pkg)[0]
@@ -112,21 +173,39 @@ def classify(samples,reasons,started,interrupted,static):
     return " · ".join(findings) if findings else "Aucun incident détecté pendant l'observation. Jeu à valider manuellement."
 
 class Device:
-    def __init__(self,adb):
+    def __init__(self,adb,*,serial=None):
         if not adb: raise ValueError("ADB introuvable. Indiquer adb.exe dans Utilitaires.")
         self.adb=str(adb)
+        self._selector=("-d",)
+        if serial is not None: self._bind(serial)
+
+    def _bind(self,serial):
+        if (not isinstance(serial,str) or not re.fullmatch(r"[a-zA-Z0-9._-]{1,128}",serial)
+                or serial.lower() in {"unknown","null","none"}):
+            raise ValueError("Identifiant USB invalide.")
+        self._selector=("-s",serial)
 
     def call(self,*args,raw=False,optional=False,timeout=12):
+        # Manual observation, transfer and subsequent cleanup share this Device.
+        # A new USB device replacing the original must never inherit its session.
+        if self._selector==("-d",) and args[:1] in (("shell",),("push",),("exec-out",)):
+            self._bind(self.call("get-serialno"))
         try:
-            p=subprocess.run([self.adb,"-d",*args],capture_output=True,timeout=timeout,
-                             creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
-        except subprocess.TimeoutExpired as exc:
+            p=subprocess.run([self.adb,*self._selector,*args],capture_output=True,timeout=timeout,
+                             stdin=subprocess.DEVNULL,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+        except subprocess.TimeoutExpired:
             if optional: return b"" if raw else ""
-            raise RuntimeError("ADB ne répond pas. Vérifier la connexion USB.") from exc
+            raise RuntimeError("ADB ne répond pas. Vérifier la connexion USB.") from None
         if p.returncode:
             if optional: return b"" if raw else ""
-            raise RuntimeError("ADB — "+p.stderr.decode("utf8","replace").strip()[:230]+" Vérifier le câble et l'autorisation USB.")
-        return p.stdout if raw else p.stdout.decode("utf8","replace").strip()
+            msg="" if self._selector[0]=="-s" or args==("get-serialno",) else p.stderr.decode("utf8","replace").strip()[:230]
+            raise RuntimeError("ADB — "+msg+" Vérifier le câble et l'autorisation USB.")
+        if raw: return p.stdout
+        # am start can return Status: ok on stdout and a rejection on stderr.
+        data=p.stdout
+        if args[:3]==("shell","am","start") and p.stderr:
+            data+=b"\n"+p.stderr
+        return data.decode("utf8","replace").strip()
 
     def detect(self):
         if self.call("get-state")!="device": raise RuntimeError("Connecter une seule Retroid par USB et accepter l'autorisation.")
@@ -174,31 +253,57 @@ class Device:
         self.call("shell","rm",remote)
 
     def launch(self,pkg,name):
-        if not re.fullmatch(r"RP6auto_[0-9a-f]{32}\.[a-z0-9]{3}",name):
+        if not re.fullmatch(r"RP6auto_[0-9a-f]{32}\.[a-z0-9]{3}",name) or Path(name).suffix not in TRANSFER:
             raise ValueError("Nom USB invalide")
         uri="content://com.android.externalstorage.documents/tree/primary%3ARP6_Test/document/primary%3ARP6_Test%2F"+name
         action="android.nfc.action.TECH_DISCOVERED" if "eden" in pkg.lower() else "android.intent.action.VIEW"
         msg=self.call("shell","am","start","-W","-a",action,"-d",uri,"-p",package(pkg),optional=True,timeout=20)
-        return "Status: ok" in msg and "Error" not in msg
+        return accepted(msg,pkg)
 
-    def observe(self,pkg,out,seconds,label,screen,stop,say,src=None,receipt=lambda obj:None,game_key=""):
-        """Observation ponctuelle. game_key est une association locale déclarative.
+    def observe(self,pkg,out,seconds,label,screen,stop,say,src=None,receipt=lambda obj:None,game_key="",
+                *,launch_action=None,wait_seconds=60):
+        """Observe one session. game_key is a user-declared, local association.
 
-        L'activité d'émulation d'aPS3e vit dans le processus :emu. Ni son
-        apparition ni un menu actif ne suffisent à valider un jeu.
+        aPS3e runs its emulation activity in :emu. Neither a foreground menu
+        nor the presence of that activity verifies the game. launch_action()
+        must return True to accept the request. A refusal skips all sampling.
         """
         package(pkg)
+        if launch_action is not None and (not callable(launch_action) or src is not None):
+            raise ValueError("Choisir un lancement externe ou un fichier à transférer.")
+        if not 1<=wait_seconds<=180: raise ValueError("Attente du premier plan de 1 à 180 secondes.")
         if not 15<=seconds<=1800: raise ValueError("Durée attendue de 15 à 1800 secondes.")
+        check_stop(stop)
         out.mkdir(parents=True,exist_ok=True)
         if not self.call("shell","pm","path",pkg,optional=True).startswith("package:"):
             raise ValueError("Émulateur absent ou accès Android refusé")
         info=self.call("shell","dumpsys","package",pkg,optional=True)
-        version=re.search(r"versionName=([^\s]+)",info)
+        version,version_code=_app_version(info,pkg)
         render=_render_process(pkg)
         model=self.call("shell","getprop","ro.product.model",optional=True)
         if not re.fullmatch(r"[\w .()+/-]{1,96}",model): model=None
         def history():
             return self.call("shell","dumpsys","activity","exit-info",pkg,optional=True)
+        def clock():
+            return _timestamp(self.call("shell","date","+%Y-%m-%dT%H:%M:%S.%3N",optional=True))
+        def window_focus():
+            # Current Android versions dump mCurrentFocus per display. Older
+            # versions may put it in the windows dump. Never accept a resumed
+            # activity alone as proof that a window is focused for screencap.
+            for block in ("displays","windows"):
+                raw=self.call("shell","dumpsys","window",block,optional=True)
+                if re.search(r"(?m)^\s*mCurrentFocus\s*[:=]",raw):
+                    return _front(raw,pkg)
+            return None,None
+        def front():
+            state=_front(self.call("shell","dumpsys","activity","activities",optional=True),pkg)
+            if state[0] is None:
+                state=window_focus()
+            return state
+        def connected():
+            state=self.call("get-state",optional=True,timeout=5)
+            if state in ("","offline","unauthorized","disconnected"): return False
+            return state=="device" or self.call("shell","pm","path",pkg,optional=True).startswith("package:")
         item=None
         if src and re.search("aps3e|rpcs3|sx2a|eden[._-]nx2|armsx3",pkg,re.I):
             raise ValueError("Pour PS3 et Switch 2, laisser la case de transfert décochée.")
@@ -206,14 +311,27 @@ class Device:
             item=self.transfer(src,stop,say)
             receipt(item)
         check_stop(stop)
+        requested=item is not None or launch_action is not None
+        launched=None
+        # Some launchers first open a library. A menu alone cannot complete a batch test.
+        from lanceurs_usb import packages
+        activity_goal=None
+        if requested and not render:
+            if pkg in packages("psp"): activity_goal="PpssppActivity"
+            elif pkg in packages("nds"): activity_goal="EmulatorActivity"
+            elif pkg in packages("n64"): activity_goal="GameActivity"
+            elif any(pkg in packages(s) for s in ("ps1","ps2","gc","wiiu","switch","3ds")):
+                activity_goal="EmulationActivity"
+        before=front() if requested else (None,None)
         previous=history()
-        if item:
-            launched=self.launch(pkg,item[0])
-            say("Demande transmise. Vérifier le jeu à l'écran." if launched else "Lancement automatique indisponible, ouvrir le jeu manuellement.")
-        say("Ouvre le jeu sur la console maintenant. Attente du premier plan pendant 60 s au maximum.")
+        check_stop(stop)
+        begin=clock()
+        baseline=time.monotonic()
         start=None
-        limit=time.monotonic()+60
         samples=[]
+        seen={pkg:set(),render:set()}
+        changed=False
+        saw_foreground=False
         entered=False
         seen_renderer=False
         lost_renderer=False
@@ -225,17 +343,27 @@ class Device:
         last=None
         error=""
         try:
-            while not stop() and time.monotonic()<limit:
-                foreground_info=self.call("shell","dumpsys","activity","activities",optional=True)
-                visible,activity=_front(foreground_info,pkg)
-                if visible is None:
-                    visible,activity=_front(self.call("shell","dumpsys","window","windows",optional=True),pkg)
+            if requested:
+                check_stop(stop)
+                launched=(self.launch(pkg,item[0]) if item else launch_action()) is True
+                say("Demande transmise. Vérifier le jeu à l'écran." if launched else "Lancement non confirmé. Aucune mesure associée.")
+            else:
+                say(f"Ouvre le jeu sur la console maintenant. Attente du premier plan pendant {wait_seconds} s au maximum.")
+            limit=time.monotonic()+wait_seconds
+            while launched is not False and not stop() and time.monotonic()<limit:
+                visible,activity=front()
+                saw_foreground |= visible is True
+                if visible is not None and (visible,activity)!=before: changed=True
                 main_pids=_process_ids(self.call("shell","pidof",pkg,optional=True))
+                if visible is None and not main_pids and not connected():
+                    raise RuntimeError("Connexion USB perdue")
+                if visible: seen[pkg].update(main_pids)
                 render_pids=set()
                 in_game=False
                 in_menu=False
                 if render:
                     render_pids=_process_ids(self.call("shell","pidof",render,optional=True))-main_pids
+                    seen[render].update(render_pids)
                     in_game=activity=="EmulatorActivity"
                     in_menu=activity in {"MainActivity","QuickStartActivity"}
                     if seen_renderer and not render_pids and not in_game:
@@ -252,24 +380,34 @@ class Device:
                         entered=True
                         limit=time.monotonic()+seconds
                         say("Écran d’émulation aPS3e observé. Vérifier le lancement du jeu.")
+                elif activity_goal:
+                    in_game=visible is True and activity==activity_goal
+                    if in_game and not entered:
+                        entered=True
+                        limit=time.monotonic()+seconds
+                    if entered and visible and not in_game: menu_after_render=True
                 running=bool(main_pids or render_pids or visible)
                 if start is None and (visible or render_pids):
                     start=time.monotonic()
                     limit=start+seconds
                 if start is not None:
-                    # Utiliser le nom du processus de rendu, sans additionner sa
-                    # mémoire et celle du menu. Les processus ne sont pas tous
-                    # exposés sur chaque version d'Android.
+                    # Measure the renderer separately from the launcher.
+                    # Process visibility can vary across Android releases.
                     target=render if render and (render_pids or in_game) else pkg
-                    row=memory(self.call("shell","cat","/proc/meminfo"),
-                               self.call("shell","dumpsys","meminfo",target,optional=True) if running else "")
-                    row.update(s=round(time.monotonic()-start,1),actif=running,visible=visible,noir=None,
+                    sample_at=time.monotonic()
+                    meminfo=self.call("shell","cat","/proc/meminfo")
+                    pids=render_pids if target==render else main_pids
+                    app=self.call("shell","dumpsys","meminfo",target,optional=True) if running else ""
+                    row=memory(meminfo,_process_memory(app,target,pids))
+                    row.update(s=round(sample_at-start,1),actif=running,visible=visible,noir=None,
                                pss_cible=target if running else None,
-                               rendu_visible=in_game if render else None,
+                               rendu_visible=in_game if render or activity_goal else None,
                                processus_rendu_vu=bool(render_pids) if render else None)
                     if visible is False:
                         was_hidden=True
-                    scan=screen and visible and (not render or in_game)
+                    scan=screen and visible and (not (render or activity_goal) or in_game) and not stop()
+                    if scan:
+                        scan=window_focus()==(True,activity) and not stop()
                     check=frame(self.call("exec-out","screencap",raw=True,optional=True)) if scan else None
                     if check:
                         row["noir"],mark=check
@@ -283,15 +421,31 @@ class Device:
                 for _ in range(40 if start is not None else 10):
                     if stop() or time.monotonic()>=limit: break
                     time.sleep(.1)
-        except (RuntimeError,OSError) as exc: error=str(exc)
-        now=history()
-        history_ok=_history_available(previous) and _history_available(now)
-        events=_exit_entries(now,pkg)-_exit_entries(previous,pkg) if history_ok else set()
+        except (RuntimeError,OSError,ValueError):
+            error="Observation interrompue. Vérifier la connexion USB et la demande de lancement."
+        end_time=time.monotonic()
+        events=set()
+        history_ok=False
+        unchanged=before[0] is True and not changed and launched is True
+        if not error:
+            try:
+                end=clock()
+                if not end and not connected():
+                    error="Connexion USB indisponible en fin d'essai."
+                elif (launched is not False and not unchanged and not stop()
+                      and (not requested or saw_foreground or (render and seen[render]))):
+                    now=history()
+                    if not now and not connected(): error="Connexion USB perdue."
+                    events,history_ok=_fresh_exits(previous,now,pkg,begin,end,end_time-baseline,seen,saw_foreground)
+            except (RuntimeError,OSError):
+                error="Connexion USB indisponible en fin d'essai."
         reasons=sorted(x[-1] for x in events)
         render_reasons=sorted(x[-1] for x in events if x[2]==render)
         interrupted=stop() or bool(error)
-        status=classify(samples,reasons,start is not None,interrupted,same)
+        status=classify(samples,reasons,saw_foreground,interrupted,same)
         flags=[]
+        if launched is False: flags.append("demande de lancement refusée ou non confirmée")
+        if unchanged: flags.append("même activité déjà au premier plan avant le lancement")
         if render:
             if not entered:
                 if render_reasons or lost_renderer:
@@ -304,8 +458,19 @@ class Device:
                 flags.append("retour possible au menu aPS3e pendant l’essai")
             if lost_renderer:
                 flags.append("processus de rendu disparu, remplacé ou inaccessible")
-        if was_hidden and samples[-1]["visible"] is True:
+        if activity_goal and launched:
+            if not entered: flags.append("écran d’émulation non observé")
+            if menu_after_render: flags.append("retour possible au menu pendant l’essai")
+        if was_hidden and samples and samples[-1]["visible"] is True:
             flags.append("sortie temporaire du premier plan")
+        if not history_ok and not error and launched is not False and not unchanged:
+            flags.append("historique des sorties non vérifiable sur cet intervalle")
+        if (render or activity_goal) and entered and sum(s["rendu_visible"] for s in samples)<3:
+            flags.append("trop peu de mesures de l’écran d’émulation")
+        state="non_concluant"
+        if interrupted: state="interrompu"
+        elif any(code in (3,4,5,6) for code in reasons): state="incident"
+        elif not flags and not reasons and status.startswith("Aucun incident"): state="observe"
         if flags:
             if status.startswith("Aucun incident"):
                 status="Aucun incident système confirmé." if not (lost_renderer or menu_after_render or was_menu) else ""
@@ -313,11 +478,23 @@ class Device:
         mem=[s["MemAvailable_Mio"] for s in samples if s["MemAvailable_Mio"] is not None]
         pss=[s["PSS_Mio"] for s in samples if s["PSS_Mio"] is not None]
         render_pss=[s["PSS_Mio"] for s in samples if render and s["pss_cible"]==render and s["PSS_Mio"] is not None]
+        focused=[s for s in samples if not unchanged and s["visible"] and (not (render or activity_goal) or s["rendu_visible"])]
+        active_pss=[s["PSS_Mio"] for s in focused if s["PSS_Mio"] is not None]
+        active_ram=[s["MemAvailable_Mio"] for s in focused if s["MemAvailable_Mio"] is not None]
         total=next((s["MemTotal_Mio"] for s in samples if s["MemTotal_Mio"] is not None),None)
-        result=dict(essai=label[:180],paquet=pkg,version=version.group(1) if version else None,
+        result=dict(essai=label[:180],paquet=pkg,version=version,version_code=version_code,
                     game_key=game_key if isinstance(game_key,str) else "",
+                    etat_observation=state,interrompu=interrupted,lancement_demande=requested,
+                    lancement_accepte=launched,premier_plan_observe=saw_foreground,
+                    deja_au_premier_plan=before[0],mesures_premier_plan=len(focused),
+                    duree_observee_s=round(end_time-start,1) if start is not None else 0,
+                    pss_premier_plan_max_mio=max(active_pss,default=None),
+                    pss_premier_plan_mediane_mio=round(median(active_pss),1) if active_pss else None,
+                    pss_premier_plan_echantillons=len(active_pss),
+                    ram_disponible_premier_plan_min_mio=min(active_ram,default=None),
                     modele_android=model,ram_totale_mio=total,jeu_valide=False,
-                    rendu_observe=entered if render else None,retour_menu_possible=menu_after_render if render else None,
+                    rendu_observe=entered if render or activity_goal else None,
+                    retour_menu_possible=menu_after_render if render or activity_goal else None,
                     processus_rendu_observe=seen_renderer if render else None,
                     processus_rendu_perdu=lost_renderer if render else None,
                     codes_sortie_rendu=render_reasons,pss_rendu_max_mio=max(render_pss,default=None),

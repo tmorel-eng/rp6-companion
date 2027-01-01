@@ -5,6 +5,7 @@ import unittest
 from urllib.parse import urlparse
 
 import titres as t
+import titres_en
 
 
 class Fiches(unittest.TestCase):
@@ -46,11 +47,16 @@ class Fiches(unittest.TestCase):
         self.assertEqual(len(t.candidates("wiiu", "The Legend of Zelda - Breath of the Wild")), 3)
 
     def test_exact_formats_and_records(self):
-        patterns = {"switch": r"01[A-F0-9]{11}000", "wiiu": r"00050000[A-F0-9]{8}", "ps3": r"[A-Z]{4}[0-9]{5}"}
+        patterns = {
+            "switch": r"01[A-F0-9]{11}000", "wiiu": r"00050000[A-F0-9]{8}", "ps3": r"[A-Z]{4}[0-9]{5}",
+            "wii": r"[RS][A-Z0-9]{3}01", "gc": r"G[A-Z0-9]{3}01",
+        }
         expected = {"setting", "value", "reason", "source", "confidence", "action"}
         counts = Counter(k[0] for k in t.TITLES)
-        self.assertGreaterEqual(counts["wiiu"], 70)
-        self.assertGreaterEqual(counts["switch"], 20)
+        self.assertGreaterEqual(counts["wiiu"], 99)
+        self.assertGreaterEqual(counts["switch"], 39)
+        self.assertGreaterEqual(counts["wii"], 48)
+        self.assertGreaterEqual(counts["gc"], 27)
         self.assertGreaterEqual(counts["ps3"], 1)
         for (system, game_id), name in t.TITLES.items():
             with self.subTest(system=system, game=game_id):
@@ -64,8 +70,65 @@ class Fiches(unittest.TestCase):
                     self.assertNotIn("validé", row["confidence"].casefold())
                     u = urlparse(row["source"])
                     self.assertEqual(u.scheme, "https")
-                    self.assertIn(u.netloc, {"github.com", "git.eden-emu.dev", "www.nintendo.com"})
+                    self.assertIn(u.netloc, {"github.com", "git.eden-emu.dev", "www.nintendo.com",
+                                              "fr-americas-support.nintendo.com"})
                     self.assertNotIn(" ", row["source"])
+
+    def test_all_recommendations_have_english_text(self):
+        labels = {row[field] for key in t.TITLES for row in t.lookup(*key)
+                  for field in ("setting", "value", "reason", "confidence", "action")}
+        self.assertEqual(labels, set(titres_en.TEXT))
+        for label in labels:
+            translated = titres_en.TEXT[label]
+            self.assertTrue(translated.strip())
+            tokens = r"#[0-9]+|\b[0-9]+(?:\.[0-9]+)*\b|[A-Z]{4}[0-9]{5}\.yml"
+            self.assertEqual(Counter(re.findall(tokens, label)),
+                             Counter(re.findall(tokens, translated)), label)
+        self.assertTrue(set(t.TITLES.values()).isdisjoint(titres_en.TEXT))
+
+    def test_exact_disc_ids_only(self):
+        self.assertEqual(t.candidates("wii", "Super Smash Bros. Brawl"),
+                         ["RSBE01", "RSBJ01", "RSBK01", "RSBP01"])
+        self.assertEqual(t.candidates("gc", "Mario Power Tennis"), ["GOME01", "GOMJ01", "GOMP01"])
+        self.assertEqual(t.candidates("gc", "Paper Mario: The Thousand-Year Door"),
+                         ["G8ME01", "G8MJ01", "G8MP01"])
+        for wrong in ("RSB", "RSBP", "RSBP00", "RSBZ01", "RSBP01r0"):
+            self.assertEqual(t.lookup("wii", wrong), [])
+        self.assertEqual(t.lookup("gc", "RSBP01"), [])
+        self.assertEqual(t.lookup("wii", "GOMP01"), [])
+        self.assertEqual(t.candidates("gc", "Mario Tennis Aces"), [])
+
+    def test_dolphin_reference_and_gameplay_checks(self):
+        for system, serial, profile, term in (
+            ("wii", "SF8P01", "SF8", "liseré"),
+            ("wii", "SMNP01", "SMN", "animation"),
+            ("wii", "RZDP01", "RZD", "VISkip"),
+            ("gc", "GZ2P01", "GZ2", "VISkip"),
+            ("gc", "GZLP01", "GZL", "photo"),
+            ("gc", "GP5P01", "GP5", "Pushy Penguins"),
+        ):
+            row = t.lookup(system, serial)[0]
+            self.assertTrue(row["source"].endswith("/GameSettings/" + profile + ".ini"))
+            self.assertIn(term, row["reason"])
+            self.assertIn("version installée", row["reason"])
+        self.assertIn("MotionPlus", t.lookup("wii", "SOUP01")[0]["value"])
+        self.assertIn("stick droit", t.lookup("switch", "01002DA013484000")[1]["value"])
+
+    def test_family_modes_and_release_constraints(self):
+        for serial, keyword in (
+            ("01009D901BC56000", "moderne"), ("01006B601380E000", "Magolor"),
+            ("0100A8E016236000", "Deux joueurs"), ("01009BF0072D4000", "1.1.0"),
+            ("0100D2F00D5C0000", "Mode TV"), ("0100B7C00933A000", "cailloux"),
+        ):
+            row = t.lookup("switch", serial)[0]
+            self.assertIn(keyword, row["value"])
+            self.assertEqual(row["action"], "Tester")
+            self.assertEqual(t.lookup("switch", serial[:-3] + "800"), [])
+        self.assertEqual(t.candidates("switch", "Pokémon: Let's Go, Eevee!"), ["0100187003A36000"])
+        self.assertEqual(t.lookup("wiiu", "00050002101DB400"), [])
+        self.assertEqual(t.lookup("wiiu", "0005000210143000"), [])
+        self.assertIn("1280 × 720", t.lookup("wiiu", "000500001018DB00")[0]["value"])
+        self.assertIn("1920 × 1080", t.lookup("wiiu", "0005000010129000")[0]["value"])
 
     def test_exclude_demo_dlc_update_and_partial_id(self):
         for system, serial in [

@@ -1,33 +1,34 @@
 ---
-name: Retour de réglage
-about: Comparer deux réglages ou deux formats pour une édition précise d’un jeu.
-title: "[Réglage] Jeu — émulateur — option"
+name: Game settings report
+about: Compare two settings or file formats for one game edition.
+title: "[Settings] Game — emulator — option"
 ---
 
-<!-- Ticket public. Texte uniquement, sans journaux bruts, profils, chemins, données personnelles, clés, licences ou fichiers de jeu. L’ID demandé est celui du jeu, jamais celui de l’appareil. -->
+<!-- Public issue. English or French, text only. Omit raw logs, paths, profiles, personal details, device identifiers, keys, licenses and game files. -->
 
-## Jeu et appareil
+## Game and device
 
-- Titre, plateforme d’origine, ID public du jeu de base, région et version
-- Format original ou converti, mises à jour et correctifs éventuels
-- Modèle, RAM, version Android et mode de performance
-- Émulateur et pilote graphique avec leurs versions
+- Title, original platform, public base game ID, region and version
+- Original or converted format, installed updates and patches
+- Device model, RAM, Android version and performance mode
+- Emulator build and graphics driver version
 
-## Essai reproductible
+## Reproduction
 
-- Problème observé et résultat attendu
-- Étapes, scène, nombre de joueurs et durée
-- Premier démarrage avec compilation ou lancement suivant
-- Unique option ou format comparé
+- Expected behavior and actual issue
+- Steps, scene, number of players and duration
+- First launch with compilation or a later launch
+- One setting or format under comparison
 
-| Essai | Valeur ou format | Résultat et nombre de répétitions |
+| Run | Setting or format | Result and number of attempts |
 |---|---|---|
-| A initial | | |
-| B modifié | | |
-| Retour à A si possible | | |
+| A, baseline | | |
+| B, one change | | |
+| Return to A if possible | | |
 
-## Conclusion
+## Findings
 
-- Vérifications effectuées en partie, y compris son, commandes et sauvegarde si testés
-- Limites, effets indésirables et mesures disponibles avec leurs unités
-- Source publique éventuelle, si le réglage vient d’une documentation
+- How far did you get in the game? Include audio, controls and save reload if tested.
+- Which measurements came from USB observation and which were checked in person? Include units.
+- Any drawbacks or limitations?
+- Public documentation link, if the setting came from a guide

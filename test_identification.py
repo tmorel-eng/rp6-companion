@@ -142,6 +142,7 @@ class IdentificationTests(unittest.TestCase):
         ids.remember(self.out,dest,original)
         item = ids.game("ps2",dest.name,self.root,out=self.out)
         self.assertEqual(item["gid"],"SLES-12345")
+        self.assertEqual(item["source_game_key"],original["game_key"])
         self.assertEqual(item["identity"], "Correspondance de conversion")
         self.assertFalse(ids.game("ps1",dest.name,self.root,out=self.out)["gid"])
         with self.assertRaises(FileExistsError):
@@ -165,6 +166,27 @@ class IdentificationTests(unittest.TestCase):
         dest = self.file("B.rvz", b"RVZ\1".ljust(0x58,b"\0")+header(b"GMAP02",4))
         ids.remember(self.out,dest,source)
         self.assertEqual(ids.game("gc",dest.name,self.root,out=self.out)["gid"], "GMAP02")
+        self.assertNotIn("source_game_key",ids.game("gc",dest.name,self.root,out=self.out))
+
+    def test_comparison_respects_revision_and_metadata(self):
+        src=self.game("gc","jeu.iso",header(rev=0))
+        for revision in (0,1):
+            dest=self.file(f"jeu-{revision}.rvz", b"RVZ\1".ljust(0x58,b"\0")+header(rev=revision))
+            ids.remember(self.out,dest,src)
+            copy=ids.game("gc",dest.name,self.root,out=self.out)
+            self.assertEqual(copy["identity"],"Métadonnées")
+            self.assertEqual(copy.get("source_game_key"),None if revision else src["game_key"])
+
+    def test_comparison_rejects_malformed_receipt(self):
+        import json
+        src=self.game("gc","jeu.iso",header(rev=1))
+        dest=self.file("jeu.rvz", b"RVZ\1".ljust(0x58,b"\0")+header(rev=1))
+        ids.remember(self.out,dest,src)
+        p=self.out/"correspondances"/(ids.receipt_id(dest)+".json")
+        metadata=json.loads(p.read_bytes())
+        for patch in ({"game_key":"invalide"},{"game_key":[]},{"revision":True},{"system":"wii"}):
+            p.write_text(json.dumps({**metadata,**patch}),encoding="utf-8")
+            self.assertNotIn("source_game_key",ids.game("gc",dest.name,self.root,out=self.out))
 
     def test_first_track_and_filter(self):
         iso = volume(b"SYSTEM.CNF;1",b"BOOT = cdrom:\\SLUS_123.45;1")

@@ -1,19 +1,60 @@
-# Atelier de jeux 3.0 pour Retroid Pocket 6 • 8 Go
+# Atelier de jeux 3.1 en développement pour Retroid Pocket 6 • 8 Go
 
-## Premier essai hors ligne
+[English guide](GUIDE.md) · [Sources](SOURCES.md)
 
-1. Décompresser l’archive sur un ordinateur. Installer [Python 3.10 ou plus récent](https://www.python.org/downloads/) avec Tcl/Tk. Aucun module Python supplémentaire n’est requis pour l’interface.
-2. Sous Windows, ouvrir `Lancer_Retroid.bat`. Sous Linux ou macOS, lancer `python3 retroid_audit.py` dans le dossier décompressé.
-3. Choisir un dossier de résultats privé, en dehors des jeux. Dans **Conseils**, sélectionner **Démonstration** puis **Ouvrir le rapport** pour découvrir les fiches avec des données fictives.
+## Démarrer avec l’application Windows prête à l’emploi
+
+1. Si vous avez déjà **RP6-Companion-3.1-dev-Windows-x64.zip**, passez directement à l’étape 2. Sinon, connectez-vous à GitHub, ouvrez une [compilation Windows réussie](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml) et téléchargez ce ZIP dans **Artifacts**.
+2. Faites **Extraire tout**, ouvrez le dossier **RP6-Companion** et lancez **RP6-Companion.exe**. Conservez le sous-dossier **_internal** à côté de l’exécutable. Python est inclus. Cette préversion est non signée.
+3. Sélectionnez **Français** puis **Utilitaires → Tester le programme**. La console peut rester débranchée pour ce test. Pour connecter la Retroid, passez à [Constituer la bibliothèque](#constituer-la-bibliothèque).
+
+## Créer le logiciel Windows sans attendre GitHub Actions
+
+Cette section concerne uniquement les personnes qui souhaitent compiler le logiciel à partir des sources.
+
+1. Sur un PC Windows 10 ou 11 x64 à jour, [télécharger les sources 3.1](https://github.com/tmorel-eng/rp6-companion/archive/refs/heads/develop/comparaison-conversions.zip). Extraire le ZIP entier dans un dossier court et accessible en écriture, par exemple `C:\RP6`. Ne pas ouvrir les scripts directement dans le ZIP.
+2. Ouvrir **Construire_Windows.bat** puis saisir **O** et valider. La compilation nécessite Internet pour télécharger une copie privée de Python depuis Astral et les outils depuis PyPI. Le programme contrôle les empreintes des fichiers. Aucun droit administrateur ni Python préinstallé ne sont requis.
+3. Après les tests, le dossier **RP6-Companion** s’ouvre. Lancer **RP6-Companion.exe** et garder tout le contenu du dossier avec lui. Pour un autre PC, copier l’archive **RP6-Companion-3.1-dev-Windows-x64.zip** créée à côté du script, puis l’extraire sur ce PC. L’application fonctionne hors ligne. ADB et les convertisseurs restent facultatifs et séparés.
+4. Si le constructeur indique que le ZIP est vérifié mais que la création du dossier a échoué, extrayez le ZIP dans un nouveau dossier et lancez l’exécutable depuis celui-ci. Si le dossier de sortie ou le ZIP existe déjà, déplacer la copie précédente dans un autre dossier avant de recommencer. En cas d’échec, lire les dernières lignes de la fenêtre. Si PyPI est inaccessible, **Start_Windows.bat** permet d’essayer l’interface avec la seule copie privée de Python. **Create_Portable.bat** prépare une autre archive hors ligne qui se lance par script.
+
+L’exécutable local est non signé. En cas de blocage par Windows, conserver les protections actives et vérifier la source avant de poursuivre.
+
+## Premier essai
+
+1. Décompresser entièrement l’archive de la **version 3.1** sur le PC. Choisir le mode de démarrage dans le tableau ci-dessous.
+2. Sélectionner **Français** ou **English** en haut à droite. L’interface démarre en français sur un système francophone, en anglais sinon. Le changement de langue régénère le rapport actif. Les noms de jeux, les notes personnelles, les chemins et les clés techniques restent intacts.
+3. Choisir un dossier de résultats privé, en dehors des jeux. Dans **Conseils**, cliquer sur **Démonstration** puis **Ouvrir le rapport**. Rechercher XCZ et choisir **Voir l’original**. Les huit fiches sont fictives.
 4. Pour une première analyse réelle, choisir un petit dossier de jeux dans **Audit PC** et cliquer sur **Auditer**. L’audit fonctionne hors ligne, sans convertir les fichiers.
 
+| Situation | Démarrage |
+|---|---|
+| Windows x64, archive des sources | Ouvrir **Start_Windows.bat**. Au premier lancement, taper **O** pour télécharger une copie privée de Python avec Tk depuis Astral. Le script vérifie l’empreinte SHA-256 avant chaque extraction. L’archive reste sous `%LOCALAPPDATA%\RP6Companion` pour les prochains lancements hors ligne. Windows PowerShell 5.1 et tar.exe sont nécessaires. |
+| Windows x64, application autonome | Utiliser **Construire_Windows.bat** comme indiqué ci-dessus, ou récupérer **RP6-Companion-3.1-dev-Windows-x64.zip** après une [compilation GitHub](https://github.com/tmorel-eng/rp6-companion/actions/workflows/windows.yml) réussie. Se connecter à GitHub pour télécharger l’archive. Extraire le ZIP puis ouvrir **RP6-Companion.exe**. |
+| Python 3.10+ avec Tcl/Tk déjà installé | Sous Windows, ouvrir **Lancer_Retroid.bat**. Sous Linux ou macOS, lancer `python3 retroid_audit.py` dans le dossier décompressé. |
+
 Utiliser ses propres copies autorisées et conserver les originaux, leurs annexes et une sauvegarde séparée des progressions. L’atelier propose des réglages à appliquer dans l’émulateur. **Seule une partie sur la console permet de juger la jouabilité.**
+
+## Vérifier l’installation
+
+1. Dans **Utilitaires**, cliquer sur **Tester le programme**. L’outil analyse un jeu fictif, le convertit de WUD en WUX, compare les données restaurées et vérifie que l’original est intact. Il crée ensuite une bibliothèque de démonstration et des rapports dans les deux langues. Le test fonctionne hors ligne, sans console ni accès à vos jeux.
+2. Après avoir configuré ADB comme indiqué ci-dessous, saisir les vrais dossiers de jeux dans **Bibliothèque USB** puis cliquer sur **Vérifier la connexion**. L’outil contrôle la connexion, la visibilité des dossiers et la présence d’émulateurs connus, sans lancer de jeu. Vérifier séparément les droits d’accès dans chaque émulateur.
+3. Consulter le fichier `check-*.json` dans le dossier des résultats. Ce bilan exclut les chemins, le numéro de série, les noms de jeux et les captures d’écran. Un test réussi ne garantit pas la jouabilité.
+
+Pour préparer un autre PC sans Internet, décompresser les sources sur un PC Windows x64 connecté et ouvrir **Create_Portable.bat**. Accepter le premier téléchargement avec **O** si nécessaire. Copier l’archive dont le nom finit par **Offline-Windows-x64.zip** sur l’autre PC, la décompresser et ouvrir **Start_Windows.bat**. ADB et les convertisseurs externes restent à ajouter séparément. [Détails en anglais](WINDOWS.md).
+
+En ligne de commande, lancer `python3 retroid_audit.py check --out ./checks --lang fr`. Ajouter `--folder /sdcard/ROMs` pour inclure la vérification USB.
 
 ## Constituer la bibliothèque
 
 - **Sur PC** ou sur une microSD dans un lecteur, choisir deux dossiers distincts, sans imbrication, par exemple `E:\ROMs` et `D:\Retroid`. Organiser les jeux par console. Le mode **Repérer les doublons** compare les empreintes des fichiers isolés de même taille sans rien supprimer. Le détail figure dans `audit-*.json` et `audit-*.csv`.
-- **Par USB**, installer les [Platform-Tools Android](https://developer.android.com/tools/releases/platform-tools) et sélectionner ADB dans **Utilitaires**. Activer le débogage USB sur une seule Retroid et autoriser uniquement un ordinateur de confiance. Dans **Bibliothèque USB**, saisir par exemple `/sdcard/ROMs;/storage/ABCD-1234/ROMs`, en adaptant les chemins, puis **Lire par USB**. L’inventaire `bibliotheque-*.csv` s’appuie sur les noms et chemins partagés, sans copier les jeux. Les installations privées peuvent manquer et plusieurs disques peuvent compter séparément.
+- **Par USB**, installer les [Platform-Tools Android](https://developer.android.com/tools/releases/platform-tools) et sélectionner ADB dans **Utilitaires**. Activer le débogage USB sur une seule Retroid et autoriser uniquement un ordinateur de confiance. Dans **Bibliothèque USB**, saisir par exemple `/sdcard/ROMs;/storage/ABCD-1234/ROMs`, en adaptant les chemins, puis **Lire par USB**. L’inventaire `bibliotheque-*.csv` recense les chemins partagés. La lecture en direct ajoute la taille, la date et, pour certains formats, un bref en-tête, sans copier les jeux complets. Les installations privées peuvent manquer et plusieurs disques peuvent compter séparément.
 - **Sans les jeux**, utiliser **Conseils → Importer un rapport** avec un `audit-*.json` de la version 2 ou 3 ou un `bibliotheque-*.csv` de 64 Mio maximum. Les fichiers d’origine ne sont pas relus. L’identification peut être moins précise.
+
+### Réunir les jeux du PC et de la Retroid
+
+Choisir **Bibliothèque USB → Réunir PC + USB** puis **Conseils → Ouvrir le rapport**. Les deux derniers inventaires non vides, un par source, restent dans le sous-dossier `collection` des résultats. Utiliser le même dossier de résultats pour les deux lectures. Filtrer par source pour distinguer les fichiers présents sur le PC et ceux de la console. L’historique de chaque copie reste indépendant. Les anciens inventaires USB fondés sur le seul chemin peuvent avoir des fiches séparées. Cette bibliothèque se consulte sur le PC. Pour lancer les jeux sur Android, voir ES-DE plus bas.
+
+Après une mise à jour, les anciens rapports importés et les jeux à plusieurs fichiers peuvent nécessiter une nouvelle validation. Une piste modifiée ou un changement de version Wii U peut créer une nouvelle fiche. La détection repose sur les métadonnées des fichiers.
 
 ## Lire les recommandations
 
@@ -55,6 +96,22 @@ Pour la Wii U, vérifier les associations entre jeu, mises à jour et DLC avec l
 
 Commencer par **Convertir la ligne**. Prévoir jusqu’à deux fois la taille du jeu plus 512 Mio libres. La restauration de contrôle compare les données selon le format, par disque, piste ou fichier. Seules les sorties vérifiées et plus petites sont publiées dans `convertis`. Une sortie existante est laissée en place sans nouvelle vérification. Examiner `conversion-*.csv`, tester la copie sur la Retroid puis, si concluant, utiliser **Convertir le lot filtré**.
 
+## Comparer une copie à l’original
+
+Dans le rapport HTML, ouvrir **Voir la copie convertie** ou **Voir l’original**. Le lien indique le format et l’état du fichier de destination. Quand un filtre masque la fiche demandée, il est réinitialisé. Essayer les deux versions sur la même scène, avec les mêmes réglages. Noter le résultat de chaque essai séparément. La réussite de la conversion ne valide pas le jeu.
+
+Après un nouvel audit PC, le rapport recherche aussi la copie dans le sous-dossier `convertis` des mêmes résultats. Il faut une trace locale de conversion, des identifiants concordants et la même révision. Deux jeux portant le même nom ne sont jamais associés sur ce seul indice. L’import d’un inventaire et la lecture USB ne cherchent aucun fichier sur le PC.
+
+Ces liens servent à naviguer. La recherche utilise le chemin, la taille et la date de modification des fichiers suivis. Elle ne relit pas toutes les pistes d’un CD ou tous les fichiers d’un dossier Wii U. Après une modification de ces données, refaire la conversion dans un nouveau dossier de résultats.
+
+## Tester plusieurs jeux par USB
+
+1. Dans chaque émulateur, autoriser le dossier des jeux et lancer manuellement un premier jeu. Sauvegarder et quitter. Dans **Bibliothèque USB**, reprendre le dossier exact autorisé, puis **Lire par USB**. Utiliser des dossiers sans chevauchement.
+2. Commencer par un jeu de base. Ensuite, sélectionner plusieurs lignes avec Ctrl ou Maj. Si plusieurs émulateurs correspondent, indiquer le paquet préféré dans **Diagnostic USB**. L’analyse d’images est facultative.
+3. Choisir **Préparer les essais**. Vérifier les jeux, les dossiers, les paquets et les exclusions. Seule la commande **Lancer la série** demande les lancements sur la console. Les [11 systèmes et leurs limites](SOURCES-LANCEURS.md) dépendent des versions installées. Pour aPS3e, il faut un raccourci .ps3 vérifié vers un jeu déjà installé.
+4. Vérifier le jeu affiché. Après chaque mesure, sauvegarder, quitter normalement le jeu, fermer au besoin la tâche récente de l’émulateur puis revenir à l’accueil Android. La série attend jusqu’à deux minutes avant de s’arrêter, sans forcer la fermeture. **Reprendre la série** écarte les observations terminées du même fichier avec la même version. Décocher cette case après changement de réglages ou de pilote.
+5. Lire le bilan dans `serie-*.csv`, les diagnostics et les fiches. Le simple lancement ne valide jamais le jeu. Une vérification manuelle est requise après un incident.
+
 ## Examiner un lancement
 
 Dans **Conseils**, sélectionner le jeu puis **Diagnostic lié**. Dans **Diagnostic USB**, vérifier le paquet de l’émulateur avec **Détecter**, démarrer la mesure et ouvrir le jeu sur la console. L’analyse facultative des images se fait en mémoire. Éviter d’afficher des données privées durant le test.
@@ -75,9 +132,13 @@ Depuis le dossier du programme, remplacer `python3` par `py -3` sous Windows si 
 
 ```sh
 python3 retroid_audit.py conseils --exemple --sortie ./resultats
-python3 retroid_audit.py conseils --help
+python3 retroid_audit.py conseils --bibliotheque --sortie ./resultats
+python3 retroid_audit.py usb --lang fr --dossier /sdcard/ROMs --sortie ./resultats --filtre "Exemple"
+python3 retroid_audit.py usb --lang fr --help
 python3 retroid_audit.py audit --source ./ROMs --sortie ./resultats --doublons
 python3 -m unittest -v
 ```
+
+La commande USB ci-dessus affiche un aperçu. Ajouter explicitement `--run --limit 1` pour demander un lancement. Ajouter `--lang fr` ou `--lang en` aux commandes pour choisir la langue.
 
 Les tests automatisés emploient des données synthétiques et des simulations. Certains contrôles externes sont facultatifs. L’installation sous Windows et le fonctionnement réel des jeux sur la console restent à vérifier.

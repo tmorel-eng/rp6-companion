@@ -1,3 +1,7 @@
+Optional utilities are not bundled. See GUIDE.md for setup.
+Extract each tool and its dependencies in a separate folder here.
+PC scans, game advice, profiles, shortcuts and WUD to WUX work without these tools.
+
 Aucun binaire fourni. Voir LISEZ-MOI.md pour les sites des projets.
 Décompresser les utilitaires utiles ici, chacun dans son propre dossier avec ses dépendances.
 Exemples pour Windows :

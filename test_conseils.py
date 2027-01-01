@@ -27,13 +27,43 @@ class Parcours(unittest.TestCase):
     def fiches(self,*games,mode="Équilibre"):
         return conseils.advise(r,list(games),self.out,mode)[0]
 
+    def test_previous_incident_needs_a_new_manual_approval(self):
+        game=ids.game("switch","switch/test [0100152000022000].nsp")
+        approved={"version":"1.0","status":"Validé à la main","notes":"ok"}
+        history=[(1,"manuel",approved)]
+        for run in (dict(version="1.0",etat_observation="incident",codes_sortie_android=[5]),
+                    dict(version="1.0",etat_observation="observe")):
+            history.insert(0,(len(history)+1,"usb",run))
+        conseils.personalise(game,history)
+        self.assertEqual(game["status"],"À revoir")
+        conseils.personalise(game,[(4,"manuel",approved)]+history)
+        self.assertEqual(game["status"],"Validé à la main")
+
+    def test_all_public_ids_in_both_languages(self):
+        import titres, i18n
+        formats=dict(gc="rvz",wii="rvz",wiiu="wua",ps3="ps3",switch="xci")
+        files=[ids.game(s,f"{s}/Example [{gid}].{formats[s]}") for s,gid in titres.TITLES]
+        for mode in conseils.STRATEGIES:
+            fr=self.fiches(*files,mode=mode)
+            en=i18n.localized(fr,"en")
+            self.assertEqual(len(en),len(titres.TITLES))
+            for (system,gid),a,b in zip(titres.TITLES,fr,en):
+                self.assertEqual((b["system"],b["gid"]),(system,gid))
+                self.assertTrue(b["specific"],gid)
+                self.assertEqual(b["title"],a["title"])
+                self.assertEqual([x["source"] for x in a["recommendations"]],
+                                 [x["source"] for x in b["recommendations"]])
+                for one,two in zip(a["recommendations"],b["recommendations"]):
+                    self.assertNotEqual(one["reason"],two["reason"],(gid,two["reason"]))
+
     def test_sans_reseau(self):
         with patch("urllib.request.build_opener",side_effect=AssertionError("Réseau")), \
                 patch("socket.getaddrinfo",side_effect=AssertionError("DNS")):
             _,games,html=atelier.build(r,atelier.example(),self.out,lambda s:None,demo=True)
             data=json.loads(html.with_suffix(".json").read_bytes())
             self.assertEqual(data["games"],games)
-            self.assertEqual(len(games),7)
+            self.assertEqual(len(games),8)
+            self.assertEqual(html.read_text(encoding="utf-8").count('class="version"'),2)
             self.assertTrue(all(g["recommendations"] for g in games))
             self.assertIn("DÉMONSTRATION",html.read_text(encoding="utf-8"))
             with html.with_suffix(".csv").open(encoding="utf-8-sig",newline="") as file:
@@ -93,9 +123,9 @@ class Parcours(unittest.TestCase):
 
     def test_v2_et_usb_sans_lecture_du_jeu(self):
         p=self.out/"audit-ancien.json"
-        p.write_text(json.dumps({"version":"2.0","entries":[{"path":"ps3/X [NPEB02461].pkg","system":"ps3"}]}))
+        p.write_text(json.dumps({"version":"2.0","entries":[{"path":"ps3/X [NPEB02461].pkg","system":"ps3"}]}),encoding="utf-8")
         q=self.out/"bibliotheque-t.csv"
-        q.write_text("Titre;Console;Format;Type;Chemin Android\nTest;PS3;ps3;fichier;/sdcard/ps3/Test [NPEB02461].ps3\n")
+        q.write_text("Titre;Console;Format;Type;Chemin Android\nTest;PS3;ps3;fichier;/sdcard/ps3/Test [NPEB02461].ps3\n",encoding="utf-8")
         with patch("identification.nt.checked",side_effect=AssertionError("Lecture de la source")):
             a,b=(atelier.from_report(r,file)[0] for file in (p,q))
         self.assertEqual(a["gid"],b["gid"])
@@ -104,7 +134,7 @@ class Parcours(unittest.TestCase):
     def test_catalogue_sony_sans_id(self):
         folder=self.out/"bases"
         folder.mkdir()
-        (folder/"GameIndex.yaml").write_text('ABCD-12345:\n  name: "Essai"\n  gameFixes:\n    - EETimingHack\nABCD-12346:\n  name: "Essai"\n')
+        (folder/"GameIndex.yaml").write_text('ABCD-12345:\n  name: "Essai"\n  gameFixes:\n    - EETimingHack\nABCD-12346:\n  name: "Essai"\n',encoding="utf-8")
         unknown=ids.game("ps2","Essai (Europe).chd")
         known=ids.game("ps2","Essai [ABCD-12345].chd")
         u,k=self.fiches(unknown,known)
@@ -126,7 +156,52 @@ class Parcours(unittest.TestCase):
         self.assertEqual(after["identity"],"Correspondance de conversion")
         self.assertEqual((before["status"],after["status"]),("Validé à la main","À tester"))
         self.assertEqual(after["format"],"WUX")
+        self.assertEqual(after["source_game_key"],before["game_key"])
         self.assertEqual(src.read_bytes(),wud())
+
+    def test_comparaison_apres_nouvel_audit_sans_conversion(self):
+        src=self.root/"WiiU"/"Test.wud"
+        src.parent.mkdir()
+        src.write_bytes(wud())
+        def scan(enabled=False):
+            entries,_=r.scan(self.root,wiiu=enabled)
+            return entries,ids.entries(r,entries,self.root,self.out,lambda:False)
+        entries,raw=scan(True)
+        conseils.observation(self.out,raw[0],"Validé à la main","Essai A","000500001010ED00","v1")
+        result=r.execute(self.root,self.out,entries,{},say=lambda s:None)
+        atelier.export_after(r,self.out,raw,result)
+        # Après redémarrage, même si les conversions ne sont pas activées.
+        _,raw=scan()
+        _,games,path=atelier.build(r,raw,self.out,lambda s:None)
+        before,after=games
+        self.assertEqual(before["game_key"],after["source_game_key"])
+        self.assertEqual(after["status"],"À tester")
+        self.assertIn("Voir la copie convertie · WUX",path.read_text(encoding="utf-8"))
+        self.assertIn("Voir l’original · WUD",path.read_text(encoding="utf-8"))
+        # Une autre carte ou un jeu homonyme ne récupère pas l'association.
+        other=self.root.parent/"Autre"
+        (other/"WiiU").mkdir(parents=True)
+        (other/"WiiU"/src.name).write_bytes(wud())
+        self.assertEqual(len(ids.entries(r,r.scan(other)[0],other,self.out,lambda:False)),1)
+        # Une sortie remplacée cesse d'être proposée.
+        (self.out/"convertis"/result[0][1]).write_bytes(b"remplacement")
+        self.assertEqual(len(scan()[1]),1)
+
+    def test_pas_de_lien_si_ecriture_du_recu_echoue(self):
+        src=ids.game("ps2","Jeu [SLES-12345].iso")
+        dest=self.out/"convertis"/"Jeu.chd"
+        dest.parent.mkdir()
+        dest.write_bytes(b"sortie de test")
+        ids.remember(self.out,dest,dict(src,game_key="1"*32))
+        _,output=atelier.export_after(r,self.out,[src],[(src["path"],dest.name,"converti")],lambda s:None)
+        self.assertNotIn("source_game_key",output)
+        self.assertFalse(output["gid"])
+
+    def test_aucun_acces_aux_copies_depuis_import(self):
+        path=self.out/"audit.json"
+        path.write_text(json.dumps({"entries":[{"path":"Test.wud","target":"Test.wux","system":"wiiu"}]}),encoding="utf-8")
+        with patch("identification.previous_copy",side_effect=AssertionError("Accès disque")):
+            self.assertEqual(len(atelier.from_report(r,path)),1)
 
     def test_csv_formules(self):
         raw=[ids.game("ps2","=12+45.chd")]

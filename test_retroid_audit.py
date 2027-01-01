@@ -44,7 +44,7 @@ class AuditTests(unittest.TestCase):
         src=self.cue()
         dest=self.file("PS1/Restored.cue",b'FILE "Other.bin" BINARY\n TRACK 01 MODE1/2352\n INDEX 01 00:00:00\n')
         self.assertEqual(r.descriptor_signature(src),r.descriptor_signature(dest))
-        dest.write_text('FILE "Other.bin" BINARY\n TRACK 01 MODE1/2352\n INDEX 01 00:02:00\n')
+        dest.write_text('FILE "Other.bin" BINARY\n TRACK 01 MODE1/2352\n INDEX 01 00:02:00\n',encoding="utf-8")
         self.assertNotEqual(r.descriptor_signature(src),r.descriptor_signature(dest))
     def test_manual(self):
         for name in ("Switch/A.nsp","PS3/B.pkg","WiiU/C.wud","Wii/D.wbfs","PS1/E.chd"):
@@ -61,7 +61,7 @@ class AuditTests(unittest.TestCase):
     def test_reports(self):
         self.gc(); e,w=r.scan(self.root)
         j,c=r.save_reports(self.out,self.root,e,w)
-        self.assertEqual(json.loads(j.read_text())["summary"]["auto_jobs"],1)
+        self.assertEqual(json.loads(j.read_text(encoding="utf-8"))["summary"]["auto_jobs"],1)
         self.assertIn("rvz",c.read_text(encoding="utf-8-sig"))
     def fake_run(self,cmd,log,stop):
         src=Path(cmd[cmd.index("-i")+1]); dest=Path(cmd[cmd.index("-o")+1])
@@ -94,7 +94,7 @@ class AuditTests(unittest.TestCase):
             if cmd[1]=="extractcd":
                 desc=Path(cmd[cmd.index("-o")+1]); track=desc.parent/"restore.bin"
                 track.write_bytes((src.parent/"Example.bin").read_bytes())
-                desc.write_text('FILE "restore.bin" BINARY\n TRACK 01 MODE1/2352\n INDEX 01 00:02:00\n')
+                desc.write_text('FILE "restore.bin" BINARY\n TRACK 01 MODE1/2352\n INDEX 01 00:02:00\n',encoding="utf-8")
         with patch.object(r,"run",side_effect=fake):
             with self.assertRaisesRegex(ValueError,"Structure"): r.convert_one(e,self.root,self.out,{"chdman":"dummy"},lambda:False,io.StringIO())
         self.assertFalse((self.out/"convertis"/e.target).exists())
@@ -107,7 +107,7 @@ class AuditTests(unittest.TestCase):
             if cmd[1]=="extractcd":
                 desc=Path(cmd[cmd.index("-o")+1])
                 (desc.parent/"out01.bin").write_bytes(track.read_bytes())
-                desc.write_text("1\n1 0 4 2352 out01.bin 0\n")
+                desc.write_text("1\n1 0 4 2352 out01.bin 0\n",encoding="utf-8")
         with patch.object(r,"run",side_effect=fake):
             self.assertEqual(r.convert_one(e,self.root,self.out,{"chdman":"dummy"},lambda:False,io.StringIO())[0],"converti")
     def test_tool_missing(self):

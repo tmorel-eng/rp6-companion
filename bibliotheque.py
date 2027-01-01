@@ -73,7 +73,7 @@ def profile(r,out,title,serial,emu,notes,assoc="",native="",trial=False):
 
 def remote_folder(value):
     path=value.strip().rstrip("/")
-    if not re.fullmatch(r"/(?:sdcard|storage/(?:emulated/0|[a-fA-F0-9]{4}-[a-fA-F0-9]{4}))/(?:[\w .()+-]+/)*[\w .()+-]+",path):
+    if not re.fullmatch(r"/(?:sdcard|storage/(?:emulated/0|[a-fA-F0-9]{4}-[a-fA-F0-9]{4}))/(?:[\w .()+'’-]+/)*[\w .()+'’-]+",path):
         raise ValueError("Exemple de chemin attendu /sdcard/ROMs ou /storage/ABCD-1234/ROMs")
     if any(x.casefold() in {"..",".","android","data","obb"} for x in path.split("/")):
         raise ValueError("Indiquer un dossier de jeux partagé, hors données des applications.")

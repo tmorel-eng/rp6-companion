@@ -5,6 +5,8 @@ ou le CSS. Le document reste lisible quand les scripts sont désactivés.
 """
 from __future__ import annotations
 
+import i18n
+import identification
 import base64
 import hashlib
 import html
@@ -26,7 +28,7 @@ def _values(items):
     return [v for v in items if v is not None] if isinstance(items, (list, tuple)) else []
 
 
-def _source(value, full=False) -> str:
+def _source(value, full=False, lang="fr") -> str:
     """Uniquement HTTPS explicite, sans identifiants, IP, port ou nom ambigu."""
     if not isinstance(value, str) or not 1 <= len(value) <= 4096:
         return ""
@@ -52,7 +54,7 @@ def _source(value, full=False) -> str:
     label = value if full else host
     return (f'<a class="source" href="{_h(value)}" target="_blank" rel="noopener noreferrer" '
             f'referrerpolicy="no-referrer">{_h(label)} <span aria-hidden="true">↗</span>'
-            '<span class="sr"> (nouvel onglet)</span></a>')
+            f'<span class="sr"> ({i18n.text("nouvel onglet",lang)})</span></a>' )
 
 
 def _integrity(data: str) -> str:
@@ -70,13 +72,14 @@ def _list(items, kind=""):
     return f'<ul class="{kind}">{entries}</ul>' if entries else ""
 
 
-def _recommendation(row):
-    action = _h(row.get("action") or "Vérifier")
-    setting = _h(row.get("setting") or "Réglage à préciser")
-    value = _h(row.get("value") or "À vérifier")
+def _recommendation(row,lang):
+    tr=lambda s:i18n.text(s,lang)
+    action = _h(row.get("action") or tr("Vérifier"))
+    setting = _h(row.get("setting") or tr("Réglage à préciser"))
+    value = _h(row.get("value") or tr("À vérifier"))
     reason = _h(row.get("reason"))
     confidence = _h(row.get("confidence"))
-    source = _source(row.get("source"))
+    source = _source(row.get("source"),lang=lang)
     evidence = f"<span>{confidence}</span>" if confidence else ""
     if evidence or source:
         evidence = f'<div class="evidence">{evidence}{source}</div>'
@@ -88,16 +91,35 @@ def _recommendation(row):
     )
 
 
-_TONES = {"Validé à la main": "ok", "À tester": "trial", "À revoir": "review",
+_TONES = {"Manually verified":"ok","Untested":"trial","Review needed":"review","Identification needed":"neutral","Add-on":"neutral","Validé à la main": "ok", "À tester": "trial", "À revoir": "review",
           "Incident": "alert", "À identifier": "neutral", "Complément": "neutral"}
 
 
-def _entry(game, index):
-    title = _h(game.get("title") or "Titre inconnu")
-    console = _h(game.get("console") or game.get("system") or "Console inconnue")
-    status = _h(game.get("status") or "À identifier")
-    emu = _h(game.get("emu") or "Émulateur à préciser")
-    fmt = _h(game.get("format") or "Format inconnu")
+def _version_links(rows,lang):
+    """Liens locaux issus des seules conversions connues, sans fusion des essais."""
+    links = [[] for _ in rows]
+
+    def link(i, label):
+        tr=lambda s:i18n.text(s,lang)
+        fmt = _h(rows[i].get("format") or tr("Format inconnu"))
+        status = _h(rows[i].get("status") or tr("À identifier"))
+        return f'<a class="version" href="#fiche-{i}">{i18n.text(label,lang)} · {fmt} · {status}</a>'
+
+    for i,j in identification.comparisons(rows):
+        links[i].append(link(j, "Voir l’original"))
+        links[j].append(link(i, "Voir la copie convertie"))
+    return ["".join(group) for group in links]
+
+
+def _entry(game, index, versions, lang):
+    tr=lambda s:i18n.text(s,lang)
+    origin=_h(game.get("origin"))
+    place=f" · {origin}" if origin else ""
+    title = _h(game.get("title") or tr("Titre inconnu"))
+    console = _h(game.get("console") or game.get("system") or tr("Console inconnue"))
+    status = _h(game.get("status") or tr("À identifier"))
+    emu = _h(game.get("emu") or tr("Émulateur à préciser"))
+    fmt = _h(game.get("format") or tr("Format inconnu"))
     gid = _h(game.get("gid"))
     identity = _h(game.get("identity"))
     strategy = _h(game.get("strategy"))
@@ -105,43 +127,46 @@ def _entry(game, index):
     path = _h(game.get("path"))
     target = _h(game.get("proposed"))
     specific = game.get("specific") is True
-    identity_line = f'<code>{gid}</code>' if gid else "Non identifié"
+    identity_line = f'<code>{gid}</code>' if gid else tr("Non identifié")
     if revision is not None and revision != "":
-        identity_line += f' <span>· rév. {_h(revision)}</span>'
+        identity_line += f' <span>· {tr("rév.")} {_h(revision)}</span>'
     if identity:
         identity_line += f'<small>{identity}</small>'
     badge = f'<span class="badge {_TONES.get(status, "neutral")}">{status}</span>'
     list_gid = f" · {gid}" if gid else ""
-    title_flag = '<span class="targeted">Par titre</span>' if specific else ""
+    title_flag = f'<span class="targeted">{tr("Par titre")}</span>' if specific else ""
     searchable = " ".join(_text(game.get(k)) for k in ("title", "console", "system", "gid", "emu",
-                                                         "format", "path", "proposed", "status"))
+                                                         "format", "path", "proposed", "status", "origin"))
     link = (
         f'<a class="game" href="#fiche-{index}" data-console="{_h(game.get("console"))}" '
         f'data-emu="{_h(game.get("emu"))}" data-status="{status}" data-specific="{int(specific)}" '
-        f'data-search="{_h(searchable)}" aria-controls="fiche-{index}">'
+        f'data-origin="{origin}" data-search="{_h(searchable)}" aria-controls="fiche-{index}">'
         f'<span class="name">{title}</span>'
-        f'<span class="mini">{console} · {fmt}{list_gid}</span>'
+        f'<span class="mini">{console} · {fmt}{place}{list_gid}</span>'
         f'<span class="tagline">{badge}{title_flag}</span></a>'
     )
-    choices = "".join(_recommendation(v) for v in _values(game.get("recommendations")) if isinstance(v, dict))
+    choices = "".join(_recommendation(v,lang) for v in _values(game.get("recommendations")) if isinstance(v, dict))
     if choices:
         advice = f'<ol class="choices">{choices}</ol>'
     else:
-        advice = '<p class="muted">Aucun réglage particulier proposé pour cette entrée.</p>'
+        advice = f'<p class="muted">{tr("Aucun réglage particulier proposé pour cette entrée.")}</p>'
     notes = _list(game.get("notes"), "notes")
     history = _list(game.get("history"), "history")
     if history:
-        history = '<section><h3>Historique des essais</h3>' + history + "</section>"
+        history = f'<section><h3>{tr("Historique des essais")}</h3>'  + history + "</section>"
     files = ""
+    if origin:
+        files += f'<div><dt>{tr("Source")}</dt><dd>{origin} · {_h(game.get("inventory_date"))}</dd></div>'
     if path:
-        files += f'<div><dt>Fichier recensé</dt><dd><code>{path}</code></dd></div>'
+        files += f'<div><dt>{tr("Fichier recensé")}</dt><dd><code>{path}</code></dd></div>'
     if target and target != path:
-        files += f'<div><dt>Cible proposée</dt><dd><code>{target}</code></dd></div>'
+        files += f'<div><dt>{tr("Cible proposée")}</dt><dd><code>{target}</code></dd></div>'
     if files:
-        files = '<details class="files"><summary>Fichiers et chemins</summary><dl>' + files + '</dl></details>'
+        files = f'<details class="files"><summary>{tr("Fichiers et chemins")}</summary><dl>' + files + '</dl></details>'
     scope = "Conseils propres au titre" if specific else "Conseils généraux"
-    if status == "Complément":
+    if status in {"Complément","Add-on"}:
         scope = "Contenu complémentaire"
+    scope=tr(scope)
     if strategy:
         scope += " · " + strategy
     sheet = (
@@ -149,25 +174,27 @@ def _entry(game, index):
         f'<div class="sheet-top"><span class="scope">{scope}</span>{badge}</div>'
         f'<h2 id="titre-{index}" tabindex="-1">{title}</h2>'
         '<dl class="facts">'
-        f'<div><dt>Console</dt><dd>{console} · {fmt}</dd></div>'
-        f'<div><dt>Émulateur</dt><dd>{emu}</dd></div>'
-        f'<div><dt>Identifiant</dt><dd>{identity_line}</dd></div></dl>'
-        f'{files}{notes}{history}<section><h3>Réglages et vérifications</h3>{advice}</section>'
-        '<p class="footnote">Un lancement observé ne suffit pas à valider un jeu. Vérifie une partie, '
-        'le son, les commandes, la sauvegarde et le rechargement sur la console.</p></article>'
+        f'<div><dt>{tr("Console")}</dt><dd>{console} · {fmt}{place}</dd></div>'
+        f'<div><dt>{tr("Émulateur")}</dt><dd>{emu}</dd></div>'
+        f'<div><dt>{tr("Identifiant")}</dt><dd>{identity_line}</dd></div></dl>'
+        f'{versions}{files}{notes}{history}<section><h3>{tr("Réglages et vérifications")}</h3>{advice}</section>'
+        f'<p class="footnote">{tr("Un lancement observé ne suffit pas à valider un jeu. Vérifie une partie, le son, les commandes, la sauvegarde et le rechargement sur la console.")}</p></article>'
     )
     return link, sheet
 
 
-def render(games: list[dict], refs: list[str], generated: str) -> str:
+def render(games: list[dict], refs: list[str], generated: str, lang="fr") -> str:
     """Génère le rapport interactif sans modifier les enregistrements ni le disque."""
+    if lang not in ("fr","en"): raise ValueError("Invalid language")
+    tr=lambda s:i18n.text(s,lang)
     rows = [g for g in games if isinstance(g, dict)]
-    pairs = [_entry(g, i) for i, g in enumerate(rows)]
+    versions = _version_links(rows,lang)
+    pairs = [_entry(g, i, versions[i],lang) for i, g in enumerate(rows)]
     links = "".join(pair[0] for pair in pairs)
     sheets = "".join(pair[1] for pair in pairs)
     sources = {}
     for value in _values(refs):
-        link = _source(value, full=True)
+        link = _source(value, full=True,lang=lang)
         if link:
             sources[link] = None
         elif isinstance(value, str) and value.strip() and not re.match(r"^\s*[A-Za-z][A-Za-z0-9+.-]*:", value):
@@ -175,57 +202,58 @@ def render(games: list[dict], refs: list[str], generated: str) -> str:
             sources[_h(value)] = None
     refs_html = ""
     if sources:
-        refs_html = ('<details id="references"><summary>Sources générales</summary><ul>'
+        refs_html = (f'<details id="references"><summary>{tr("Sources générales")}</summary><ul>'
                      + "".join(f"<li>{link}</li>" for link in sources) + '</ul></details>')
     title_count = sum(g.get("specific") is True for g in rows)
-    validated = sum(g.get("status") == "Validé à la main" for g in rows)
+    validated = sum(g.get("status") in {"Validé à la main","Manually verified"} for g in rows)
     incident = sum(g.get("status") == "Incident" for g in rows)
     counters = (("Entrées", len(rows)), ("Conseils par titre", title_count),
                 ("Incidents", incident), ("Validés à la main", validated))
-    metrics = "".join(f"<div><dt>{label}</dt><dd>{n}</dd></div>" for label, n in counters)
+    metrics = "".join(f"<div><dt>{tr(label)}</dt><dd>{n}</dd></div>" for label, n in counters)
     empty = "Aucun résultat pour ces filtres." if rows else "Aucun jeu recensé dans cette analyse."
-    no_results = '<p class="empty" id="empty"' + (" hidden" if rows else "") + f'>{empty}</p>'
+    no_results = '<p class="empty" id="empty"' + (" hidden" if rows else "") + f'>{tr(empty)}</p>'
     policy = (
         "default-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; "
         f"script-src 'sha256-{_integrity(_SCRIPT)}'; style-src 'sha256-{_integrity(_STYLE)}'"
     )
     return f'''<!doctype html>
-<html lang="fr"><head>
+<html lang="{lang}"><head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{policy}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>Réglages par jeu — Retroid Pocket 6 • 8 Go</title>
+<title>{tr("Réglages par jeu — Retroid Pocket 6 • 8 Go")}</title>
 <style>{_STYLE}</style></head>
-<body><a class="skip" href="#catalogue">Aller à la liste</a>
+<body><a class="skip" href="#catalogue">{tr("Aller à la liste")}</a>
 <div class="app">
 <header>
 <div class="hero">
-<div><p class="device">Retroid Pocket 6 • 8 Go <span>v3.0</span></p>
-<h1>Réglages par jeu</h1></div>
-<div class="stamp"><span>Rapport local · {_h(generated)}</span>
-<button id="print" type="button" class="js-only" hidden>Imprimer la fiche</button></div>
+<div><p class="device">Retroid Pocket 6 • {tr('8 Go')} <span>v3.1-dev</span></p>
+<h1>{tr("Réglages par jeu")}</h1></div>
+<div class="stamp"><span>{tr("Rapport local")} · {_h(generated)}</span>
+<button id="print" type="button" class="js-only" hidden>{tr("Imprimer la fiche")}</button></div>
 </div>
-<dl class="counts" aria-label="Résumé de l’analyse complète">{metrics}</dl>
+<dl class="counts" aria-label="{tr('Résumé de l’analyse complète')}">{metrics}</dl>
 </header>
 <div id="filters" hidden>
-<label class="search"><span class="sr">Recherche dans la bibliothèque</span>
-<input id="query" type="search" placeholder="Titre, identifiant, format…" autocomplete="off"></label>
-<label><span class="sr">Console</span><select id="console">{_options(rows,"console","Toutes les consoles")}</select></label>
-<label><span class="sr">Émulateur</span><select id="emu">{_options(rows,"emu","Tous les émulateurs")}</select></label>
-<label><span class="sr">État du jeu</span><select id="status">{_options(rows,"status","Tous les états")}</select></label>
-<label class="specific"><input type="checkbox" id="specific"> Conseils par titre</label>
-<button id="clear" type="button">Réinitialiser</button>
+<label class="search"><span class="sr">{tr("Recherche dans la bibliothèque")}</span>
+<input id="query" type="search" placeholder="{tr('Titre, identifiant, format…')}" autocomplete="off"></label>
+<label><span class="sr">{tr("Console")}</span><select id="console">{_options(rows,"console",tr("Toutes les consoles"))}</select></label>
+<label><span class="sr">{tr("Émulateur")}</span><select id="emu">{_options(rows,"emu",tr("Tous les émulateurs"))}</select></label>
+<label><span class="sr">{tr("État du jeu")}</span><select id="status">{_options(rows,"status",tr("Tous les états"))}</select></label>
+<label><span class="sr">{tr("Source")}</span><select id="origin">{_options(rows,"origin",tr("Toutes les sources"))}</select></label>
+<label class="specific"><input type="checkbox" id="specific">{tr("Conseils par titre")}</label>
+<button id="clear" type="button">{tr("Réinitialiser")}</button>
 </div>
-<noscript><p>JavaScript est désactivé. Choisis une entrée pour accéder à sa fiche ci-dessous.</p></noscript>
+<noscript><p>{tr("JavaScript est désactivé. Choisis une entrée pour accéder à sa fiche ci-dessous.")}</p></noscript>
 <div class="workspace">
-<nav id="catalogue" aria-label="Bibliothèque" tabindex="-1">
-<div class="nav-title"><strong>Bibliothèque</strong><span id="count" aria-live="polite">{len(rows)}</span></div>
+<nav id="catalogue" aria-label="{tr('Bibliothèque')}" tabindex="-1">
+<div class="nav-title"><strong>{tr("Bibliothèque")}</strong><span id="count" aria-live="polite">{len(rows)}</span></div>
 <div class="games">{links}{no_results}</div>
 {refs_html}</nav>
-<main id="viewer" tabindex="-1" aria-label="Réglages du jeu sélectionné">
-<button id="back" type="button" hidden>← Bibliothèque</button>
-{sheets}<p id="blank" class="empty" hidden>Sélectionne un jeu dans la bibliothèque.</p>
+<main id="viewer" tabindex="-1" aria-label="{tr('Réglages du jeu sélectionné')}">
+<button id="back" type="button" hidden>{tr("← Bibliothèque")}</button>
+{sheets}<p id="blank" class="empty" hidden>{tr("Sélectionne un jeu dans la bibliothèque.")}</p>
 </main></div>
 </div>
 <script>{_SCRIPT}</script>
@@ -268,7 +296,7 @@ h1{font-size:clamp(1.48rem,2.4vw,2rem);line-height:1.15;letter-spacing:-.035em;m
 .counts dt{font-size:.82rem;color:#deebf1}
 .counts dd{font-size:1.3rem;font-weight:720;line-height:1.2;font-variant-numeric:tabular-nums}
 .counts div:last-child dd{color:#97ead4}
-#filters{display:grid;grid-template-columns:minmax(180px,1.7fr) repeat(3,minmax(120px,1fr)) auto auto;gap:8px;font-size:.86rem;align-items:center}
+#filters{display:grid;grid-template-columns:minmax(160px,1.7fr) repeat(4,minmax(95px,1fr)) auto auto;gap:8px;font-size:.86rem;align-items:center}
 #filters label{min-width:0}
 #filters select,#query{width:100%;text-overflow:ellipsis}
 .specific{display:flex;align-items:center;gap:6px;padding:0 5px;line-height:1.2;cursor:pointer}
@@ -306,6 +334,7 @@ h2{font-size:clamp(1.35rem,2.2vw,1.85rem);line-height:1.19;letter-spacing:-.035e
 .facts dt,.files dt{color:var(--sub);font-weight:570;font-size:.78rem}
 .facts dd{font-size:.92rem;font-weight:650}
 .facts small{display:block;color:var(--sub);font-weight:450;margin-top:2px}
+.version{display:block;background:var(--mint);padding:10px 14px;border-radius:8px;margin-top:8px;font-size:.88rem;font-weight:650}
 .files{font-size:.84rem;margin:10px 0}
 .files dl{display:grid;gap:8px;margin:8px 0 0;padding:10px 14px;border:1px solid var(--border);border-radius:8px}
 .notes,.history{margin-top:14px;background:#fff7e6;border-radius:8px;padding:12px 18px 12px 32px;color:#684210;font-size:.9rem}
@@ -325,7 +354,7 @@ h4{font-weight:680;line-height:1.32}
 .empty{padding:22px;text-align:center}
 .footnote{padding:13px 15px;border-radius:8px;background:var(--pale);margin-bottom:4px}
 #back{display:none}
-@media(min-width:821px) and (max-width:1070px){
+@media(min-width:821px) and (max-width:1160px){
   #filters{grid-template-columns:repeat(4,minmax(0,1fr))}
   .search{grid-column:span 2}
   .counts div{padding:10px 14px}
@@ -386,7 +415,7 @@ _SCRIPT = """
   }));
   let selected = null;
   let filtered = [];
-  const controls = ['console', 'emu', 'status'].map(byId);
+  const controls = ['console', 'emu', 'status', 'origin'].map(byId);
   function choose(game, open) {
     if (selected) {
       selected.link.removeAttribute('aria-current');
@@ -461,6 +490,16 @@ _SCRIPT = """
     for (const select of controls) select.value = '';
     applyFilters();
     byId('query').focus();
+  });
+  byId('viewer').addEventListener('click', event => {
+    const link = event.target.closest('a.version');
+    if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const game = games[Number(link.hash.slice('#fiche-'.length))];
+    if (!game) return;
+    event.preventDefault();
+    if (game.link.hidden) byId('clear').click();
+    choose(game, true);
+    if (!mobile.matches) game.link.scrollIntoView({block: 'nearest'});
   });
   byId('back').addEventListener('click', returnToList);
   byId('print').addEventListener('click', () => window.print());

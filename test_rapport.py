@@ -77,6 +77,26 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(external[0]["referrerpolicy"],"no-referrer")
         self.assertIn("GameIndex.yaml • 2026-12-30",page)
 
+    def test_direct_conversion_links(self):
+        src = dict(title="Jeu", system="gc", gid="GMAP01", game_key="a"*32, format="ISO", status="Validé à la main")
+        dst = dict(title="Jeu", system="gc", gid="GMAP01", game_key="b"*32, format="RVZ", status="À tester",
+                   source_game_key=src["game_key"])
+        page = rapport.render([dst, {}, src], [], "")
+        self.assertIn('href="#fiche-2">Voir l’original · ISO · Validé à la main', page)
+        self.assertIn('href="#fiche-0">Voir la copie convertie · RVZ · À tester', page)
+        self.assertEqual(page.count('class="version"'), 2)
+        self.assertNotIn(src["game_key"], page)
+
+    def test_no_assumed_or_ambiguous_conversion(self):
+        src = dict(game_key="a"*32, system="gc", gid="GMAP01", title="Jeu", path="test.iso", proposed="test.rvz")
+        dst = dict(game_key="b"*32, system="gc", gid="GMAP01", title="Jeu", path="test.rvz", source_game_key="a"*32)
+        for rows in ([src, dict(dst, source_game_key=None)], [dst], [src, src, dst],
+                     [src, dst, dst], [src, dict(dst, source_game_key="b"*32)],
+                     [src, dict(dst, kind="conflit")], [src,dict(dst, gid="GMAP02")],
+                     [src, dict(dst, revision=0)], [src,dict(dst, system="wii")],
+                     [src, dict(dst, source_game_key=[])], [src, dict(dst, game_key={})]):
+            self.assertNotIn('class="version"', rapport.render(rows, [], ""))
+
     def test_zero_and_optional(self):
         page = rapport.render([], [], "")
         self.assertIn("Aucun jeu recensé",page)
