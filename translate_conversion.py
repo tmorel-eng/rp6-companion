@@ -72,6 +72,8 @@ _CONVERSION = {
     "Conversion annulée": "Conversion cancelled",
     "Sortie existante vérifiée avec les sources.": "Existing output verified against the sources.",
     "Sortie modifiée pendant la vérification.": "Output changed during verification.",
+    "En-tête CSO v1 incompatible avec cet ISO.": "The CSO v1 header does not match this ISO.",
+    "Table CSO tronquée.": "Truncated CSO index.",
     "WUA différent de la copie vérifiée.": "WUA differs from the verified copy.",
     "Source modifiée depuis l'audit.": "The source has changed since the audit.",
     "Descripteur ou pistes modifiés depuis l'audit.": "The descriptor or tracks have changed since the audit.",

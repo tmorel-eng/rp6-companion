@@ -449,6 +449,17 @@ def existing_digest(dest, out, stop):
         raise ValueError("Sortie manquante ou vide.")
     return sha([checked], stop)
 
+def check_cso_header(path, source_size):
+    # Only accept the CSO v1 profile produced here with 2048-byte blocks.
+    # https://github.com/unknownbrackets/maxcso/blob/80e6e8349814dd5c96e6504140d09afd4ecde1fe/src/output.cpp#L391-L410
+    with path.open("rb") as stream:
+        header=stream.read(24)
+    if len(header)!=24 or struct.unpack("<4sIQIB",header[:21])!=(
+            b"CISO",24,source_size,2048,1) or header[21]>31:
+        raise ValueError("En-tête CSO v1 incompatible avec cet ISO.")
+    if path.stat().st_size < 24+4*((source_size+2047)//2048+1):
+        raise ValueError("Table CSO tronquée.")
+
 def rechecked(dest, out, digest, stop):
     if existing_digest(dest, out, stop) != digest:
         raise ValueError("Sortie modifiée pendant la vérification.")
@@ -490,6 +501,7 @@ def convert_one(e,root,out,tools,stop,log):
         elif e.method=="cso":
             if not previous:
                 run([tool,"--format=cso1","--block=2048",src,"-o",result],log,stop)
+            check_cso_header(result,e.size)
             run([tool,"--decompress",result,"-o",restored],log,stop)
             if sha([restored],stop)!=before: raise ValueError("ISO restaurée différente (SHA-256)")
             verification="SHA-256 ISO identique"

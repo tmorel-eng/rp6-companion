@@ -283,6 +283,21 @@ class AuditTests(unittest.TestCase):
             f.write(bytes(range(256)) * 1024)
         self.check_real_iso(src, "maxcso", "MAXCSO_TEST", "cso")
 
+        # Starting with a real CSO, make only the block-size field invalid.
+        e=self.entries()[str(src.relative_to(self.root))]
+        dest=self.out/"convertis"/e.target
+        with dest.open("r+b") as f:
+            f.seek(16)
+            f.write((128).to_bytes(4,"little"))
+        digest=r.sha([dest])
+        row,=r.execute(self.root,self.out,[e],{"maxcso":os.environ["MAXCSO_TEST"]},limit=1)
+        self.assertEqual(row[2],"erreur")
+        self.assertIn("En-tête CSO",row[4])
+        self.assertEqual(digest,r.sha([dest]))
+        for log in self.out.glob("conversion-*.log"):
+            self.assertNotIn("--decompress",log.read_text(encoding="utf-8"))
+        self.assert_clean()
+
     @unittest.skipUnless(os.environ.get("CHDMAN_TEST"), "Real chdman path not provided")
     def test_real_dvd(self):
         # Exercise the DVD command with an aligned small fixture, bypassing only
