@@ -32,12 +32,48 @@ class SyncTests(unittest.TestCase):
         return sd.plan(self.pc, self.card, replace=True, backup=self.backup)
 
     def test_skip_temporary_conversion_data(self):
-        for name in (".retroid-old", ".rp6-work-running"):
+        for name in (".retroid-old", ".rp6-work-running", "incomplete.!qB", "incoming.part"):
             (self.pc/name).mkdir()
-            (self.pc/name/"restore.iso").write_bytes(b"ignore")
-        (self.pc/"Game"/".rp6-incomplete.part").write_bytes(b"ignore")
+            child = self.pc / name / "nested"
+            child.mkdir()
+            (child / "restore.iso").write_bytes(b"ignore")
+            with self.assertRaises(sd.SyncError):
+                sd.plan(child, self.card)
+        for name in (".rp6-incomplete.part", "file.part", "file.CrDownload", "game.wux.!qB"):
+            (self.pc / "Game" / name).write_bytes(b"ignore")
         result = sd.plan(self.pc,self.card)
         self.assertCountEqual([f.action for f in result.files],["copy","copy","same","conflict"])
+        sd.apply(result)
+        self.assertCountEqual([p.name for p in (self.card/"Game").iterdir()], ["disc.bin", "disc.cue"])
+
+    def test_missing_proof_from_nested_source_blocks_preview(self):
+        source = self.pc / "convertis" / "GameCube"
+        source.mkdir(parents=True)
+        (source / "game.rvz").write_bytes(b"unverified")
+        for path in (self.pc, source.parent, source):
+            with self.subTest(path=path), self.assertRaisesRegex(sd.SyncError, "conversion proof") as exc:
+                sd.plan(path, self.card)
+            self.assertIn("Preuve de conversion", sd.error_text(exc.exception, "fr"))
+        self.assertFalse((self.card / "game.rvz").exists())
+
+    def test_revoked_proof_after_backup_stops_before_copying(self):
+        source = self.pc / "convertis" / "GameCube"
+        source.mkdir(parents=True)
+        path = source / "game.rvz"
+        path.write_bytes(b"new")
+        target = self.card / path.name
+        target.write_bytes(b"old")
+        expected = sd._digest(path, lambda: False).sha256
+        with patch("retroid_audit.transfer_digest", return_value=expected) as proof:
+            preview = sd.plan(source, self.card, replace=True, backup=self.backup)
+            def revoke(message):
+                if message.startswith("Backup verified"):
+                    proof.side_effect = ValueError("revoked")
+            with patch.object(sd, "_copy", wraps=sd._copy) as copy, self.assertRaises(sd.SyncError):
+                sd.apply(preview, say=revoke)
+            self.assertEqual([call.args[0] for call in copy.call_args_list], [target])
+        self.assertEqual(target.read_bytes(), b"old")
+        self.assertEqual(next(self.backup.rglob(path.name)).read_bytes(), b"old")
 
     def test_preview_copy_keeps_conflicts_and_card_only_data(self):
         preview = sd.plan(self.pc, self.card)

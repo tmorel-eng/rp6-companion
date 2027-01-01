@@ -9,6 +9,7 @@ import collection_rp6 as snapshots
 import conseils
 import identification as ids
 import retroid_audit as r
+from test_identification import legacy_receipt, managed_receipt
 from test_v2 import wud
 
 
@@ -53,12 +54,15 @@ class InventoryTests(unittest.TestCase):
             self.file(folder+"/code/title.rpx",b"fixture")
             self.file(folder+"/content/Game.bin",b"fixture")
         title("WiiU/Sample","0")
-        _,raw=self.scan(wiiu=True)
+        entries,raw=self.scan(wiiu=True)
+        entry,=(e for e in entries if e.method=="wua")
         src,=raw
         target=self.out/"convertis"/src["proposed"]
         target.parent.mkdir(parents=True)
         target.write_bytes(b"fixture")
-        ids.remember(self.out,target,src)
+        receipt=managed_receipt(self.out,target,self.root,entry)
+        self.assertEqual(receipt["source_sha256"],r.source_digest(self.root,entry.path,"wua",entry.titles,lambda:False))
+        self.assertEqual(receipt["output_sha256"],r.sha([target]))
         conseils.observation(self.out,src,"Validé à la main","OK",version="1")
         _,both=self.scan()
         self.assertEqual([x["format"] for x in both],["DOSSIER","WUA"])
@@ -116,7 +120,7 @@ class InventoryTests(unittest.TestCase):
     def test_corrupt_receipt_cannot_assign_identity(self):
         target=self.file("ps2/Unidentified.chd",b"fixture")
         src=ids.game("ps2","ps2/Test [SLES-12345].iso")
-        ids.remember(self.out,target,dict(src,game_key="broken"))
+        legacy_receipt(self.out,target,dict(src,game_key="broken"))
         record,=self.scan()[1]
         self.assertFalse(record["gid"])
 

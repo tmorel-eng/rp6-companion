@@ -341,8 +341,14 @@ class Device:
         return value[0]
 
     def transfer(self,src,stop,say):
+        from retroid_audit import transfer_digest
         if not src.is_file() or src.suffix.lower() not in TRANSFER or not src.stat().st_size:
             raise ValueError("Choisir un fichier de jeu pris en charge. PS3 et Switch 2 en mode observation uniquement.")
+        check_stop(stop)
+        say("Calcul SHA-256 sur le PC…")
+        proof=transfer_digest(src,stop)
+        digest=filehash(src,stop) if proof is None else proof
+        check_stop(stop)
         self.prepare()
         rows=self.call("shell","df","-k","/sdcard").splitlines()
         cols=rows[-1].split() if rows else []
@@ -352,10 +358,11 @@ class Device:
         remote=FOLDER+"/"+name
         if name in self.call("shell","ls","-a",FOLDER).splitlines():
             raise FileExistsError(remote)
-        say("Calcul SHA-256 sur le PC…")
-        digest=filehash(src,stop)
-        check_stop(stop)
         say("Copie temporaire → "+remote+" . En cas d'interruption, contrôler cette copie dans Fichiers.")
+        # Reject changes during device preparation, even if a new receipt now exists.
+        if transfer_digest(src,stop)!=proof:
+            raise ValueError("Preuve de conversion absente ou non concordante.")
+        check_stop(stop)
         self.call("push","-Z",str(src.resolve()),remote,timeout=5400)
         if self.hash(remote)!=digest: raise ValueError("Copie USB non vérifiée. Aucune tentative de lancement.")
         return name,digest

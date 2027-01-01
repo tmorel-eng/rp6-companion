@@ -100,6 +100,14 @@ class Cases(unittest.TestCase):
         target=self.out/"convertis"/row[1]
         again,=self.runjobs(zarchive=os.environ["ZARCHIVE_TEST"])
         self.assertEqual(again[2],"existe",again)
+        self.assertEqual(r.transfer_digest(target),r.sha([target]))
+        bonus=self.root/"Bonus"/"content"/"Test.bin"
+        stamp=bonus.stat()
+        original=bonus.read_bytes()
+        bonus.write_bytes(original[:-1]+b"!")
+        os.utime(bonus,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
+        with self.assertRaises(ValueError): r.transfer_digest(target)
+        bonus.write_bytes(original)
         target.write_bytes(b"invalid")
         bad,=self.runjobs(zarchive=os.environ["ZARCHIVE_TEST"])
         self.assertEqual(bad[2],"erreur",bad)

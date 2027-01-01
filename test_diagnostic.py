@@ -1,5 +1,6 @@
 """Scénarios ADB simulés. Les tests ne demandent ni accès USB ni capture réelle."""
 from datetime import datetime, timedelta
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -79,6 +80,43 @@ class Scenario(u.Device):
 
 
 class USBTests(unittest.TestCase):
+    def test_unverified_or_partial_source_has_no_usb_side_effects(self):
+        dev = u.Device("unused")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(dev,"call") as call:
+            for name in ("convertis/GameCube/game.rvz", "download.!qB/nested/game.chd",
+                         "file.wux.crdownload", ".rp6-work-test/game.wua"):
+                path = Path(tmp).resolve() / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"data")
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    dev.transfer(path, lambda:False, lambda msg:None)
+            call.assert_not_called()
+
+    def test_usb_rechecks_proof_before_push_and_compares_remote_hash(self):
+        dev = u.Device("unused")
+        data = b"game"
+        digest = hashlib.sha256(data).hexdigest()
+        other = hashlib.sha256(b"edit").hexdigest()
+        pushed = []
+        def fake(*args, **kwargs):
+            if args[:2] == ("shell", "readlink"): return u.FOLDER
+            if args[:2] == ("shell", "df"): return "fs 3000000 0 3000000 0% pt"
+            if args[:2] == ("shell", "sha256sum"): return other + "  remote"
+            if args[0] == "push": pushed.append(args)
+            return ""
+        with tempfile.TemporaryDirectory() as tmp, patch.object(dev,"call",side_effect=fake):
+            path = Path(tmp).resolve() / "convertis" / "PSP" / "game.cso"
+            path.parent.mkdir(parents=True)
+            path.write_bytes(data)
+            with patch("retroid_audit.transfer_digest",side_effect=[digest,other]):
+                with self.assertRaisesRegex(ValueError, "Preuve de conversion"):
+                    dev.transfer(path,lambda:False,lambda msg:None)
+            self.assertEqual(pushed, [])
+            with patch("retroid_audit.transfer_digest",return_value=digest):
+                with self.assertRaisesRegex(ValueError, "Copie USB non vérifiée"):
+                    dev.transfer(path,lambda:False,lambda msg:None)
+            self.assertEqual(len(pushed), 1)
+
     def observe(self,steps,old=HEAD,new=HEAD,fake=None,screen=False,**options):
         fake=fake or Scenario(steps,old,new)
         self.calls=fake.calls

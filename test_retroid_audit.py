@@ -1,6 +1,7 @@
 import io, json, os, tempfile, unittest, zlib
 from pathlib import Path
 from unittest.mock import patch
+import identification
 import retroid_audit as r
 
 class AuditTests(unittest.TestCase):
@@ -69,7 +70,7 @@ class AuditTests(unittest.TestCase):
         else: dest.write_bytes(zlib.decompress(src.read_bytes()))
     def test_success_and_no_overwrite(self):
         src=self.gc(); original=src.read_bytes(); e=r.scan(self.root)[0][0]
-        with patch.object(r,"check_converter"), patch.object(r,"run",side_effect=self.fake_run):
+        with patch.object(r,"check_converter",return_value="fixture"), patch.object(r,"run",side_effect=self.fake_run):
             status,gain,note=r.convert_one(e,self.root,self.out,{"dolphin":"dummy"},lambda:False,io.StringIO())
             self.assertEqual(status,"converti"); self.assertGreater(gain,0)
             target=self.out/"convertis"/e.target
@@ -93,7 +94,7 @@ class AuditTests(unittest.TestCase):
             target.write_bytes(b"unfinished")
             self.assertNotIn("convertis",target.parts)
             raise InterruptedError()
-        with patch.object(r,"check_converter"), patch.object(r,"run",side_effect=abort):
+        with patch.object(r,"check_converter",return_value="fixture"), patch.object(r,"run",side_effect=abort):
             row,=r.execute(self.root,self.out,[e],{"dolphin":"dummy"},say=lambda _:None)
         self.assertEqual(row[2],"annule")
         self.assertFalse((self.out/"convertis"/e.target).exists())
@@ -124,7 +125,7 @@ class AuditTests(unittest.TestCase):
         def bad(cmd,log,stop):
             self.fake_run(cmd,log,stop)
             if cmd[-1]=="iso": Path(cmd[cmd.index("-o")+1]).write_bytes(b"broken")
-        with patch.object(r,"check_converter"), patch.object(r,"run",side_effect=bad):
+        with patch.object(r,"check_converter",return_value="fixture"), patch.object(r,"run",side_effect=bad):
             with self.assertRaisesRegex(ValueError,"SHA-256"): r.convert_one(e,self.root,self.out,{"dolphin":"dummy"},lambda:False,io.StringIO())
         self.assertFalse((self.out/"convertis"/e.target).exists())
         self.assertEqual(src.read_bytes(),original)
@@ -136,7 +137,7 @@ class AuditTests(unittest.TestCase):
                 desc=Path(cmd[cmd.index("-o")+1]); track=desc.parent/"restore.bin"
                 track.write_bytes((src.parent/"Example.bin").read_bytes())
                 desc.write_text('FILE "restore.bin" BINARY\n TRACK 01 MODE1/2352\n INDEX 01 00:02:00\n',encoding="utf-8")
-        with patch.object(r,"check_converter"), patch.object(r,"run",side_effect=fake):
+        with patch.object(r,"check_converter",return_value="fixture"), patch.object(r,"run",side_effect=fake):
             with self.assertRaisesRegex(ValueError,"Structure"): r.convert_one(e,self.root,self.out,{"chdman":"dummy"},lambda:False,io.StringIO())
         self.assertFalse((self.out/"convertis"/e.target).exists())
     def test_gdi_roundtrip(self):
@@ -149,7 +150,7 @@ class AuditTests(unittest.TestCase):
                 desc=Path(cmd[cmd.index("-o")+1])
                 (desc.parent/"out01.bin").write_bytes(track.read_bytes())
                 desc.write_text("1\n1 0 4 2352 out01.bin 0\n",encoding="utf-8")
-        with patch.object(r,"check_converter"), patch.object(r,"run",side_effect=fake):
+        with patch.object(r,"check_converter",return_value="fixture"), patch.object(r,"run",side_effect=fake):
             self.assertEqual(r.convert_one(e,self.root,self.out,{"chdman":"dummy"},lambda:False,io.StringIO())[0],"converti")
     @unittest.skipUnless(os.environ.get("CHDMAN_TEST"), "Set CHDMAN_TEST to the real chdman executable")
     def test_chdman_split_tracks(self):
@@ -171,8 +172,40 @@ class AuditTests(unittest.TestCase):
                 print(log.read_text(encoding="utf-8", errors="replace"))
         self.assertEqual(rows[0][2], "converti", rows)
         self.assertEqual(before, [r.sha([p]) for p in paths])
-        self.assertTrue((self.out / "convertis" / entry.target).is_file())
+        dest = self.out / "convertis" / entry.target
+        expected = r.sha([dest])
+        self.assertEqual(r.transfer_digest(dest), expected)
         print("Verified CUE geometry and both restored track SHA-256 values", before[1:])
+
+        # A change in the second BIN must invalidate the pair even when the
+        # descriptor, first track, output, sizes and timestamps stay identical.
+        audio = paths[2]
+        stamp = audio.stat()
+        with audio.open("r+b") as stream:
+            stream.seek(stamp.st_size // 2)
+            stream.write(b"\x06")
+        os.utime(audio, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        self.assertEqual(before[:2], [r.sha([p]) for p in paths[:2]])
+        self.assertNotEqual(before[2], r.sha([audio]))
+        self.assertEqual(expected, r.sha([dest]))
+        self.assertFalse(identification.receipt(self.out, dest))
+        with self.assertRaises(ValueError):
+            r.transfer_digest(dest)
+
+    def assert_receipted_mismatch(self, entry, tools):
+        dest = self.out / "convertis" / entry.target
+        # Refuse before even probing the executable, including a second retry
+        # after the original receipt has been withdrawn.
+        with patch.object(r.subprocess, "Popen", side_effect=AssertionError("unexpected command")) as spawn:
+            for _ in range(2):
+                row, = r.execute(self.root, self.out, [entry], tools, limit=1)
+                spawn.assert_not_called()
+                self.assertEqual(row[2], "erreur", row)
+                self.assertIn("SHA-256", row[4])
+                self.assertFalse(identification.receipt(self.out, dest))
+                with self.assertRaises(ValueError):
+                    r.transfer_digest(dest)
+        self.assert_clean()
 
     @unittest.skipUnless(os.environ.get("CHDMAN_TEST"), "Real chdman path not provided")
     def test_refuse_existing_corrupt_chd(self):
@@ -182,10 +215,11 @@ class AuditTests(unittest.TestCase):
         source = r.sha([cue,track])
         e = self.entries()[str(cue.relative_to(self.root))]
         dest = self.out / "convertis" / e.target
-        def convert(expected):
-            logs = set(self.out.glob("conversion-*.log"))
-            row, = r.execute(self.root,self.out,[e],{"chdman":os.environ["CHDMAN_TEST"]},limit=1)
-            log, = set(self.out.glob("conversion-*.log")) - logs
+        tools = {"chdman": os.environ["CHDMAN_TEST"]}
+        def convert(expected, out):
+            logs = set(out.glob("conversion-*.log"))
+            row, = r.execute(self.root,out,[e],tools,limit=1)
+            log, = set(out.glob("conversion-*.log")) - logs
             content = log.read_text(encoding="utf-8",errors="replace")
             print(content)
             self.assertIn(" verify ",content)
@@ -194,18 +228,28 @@ class AuditTests(unittest.TestCase):
             if expected == "existe": self.assertEqual(row[3],0)
             self.assert_clean()
             return row
-        convert("converti")
+        convert("converti", self.out)
         valid = dest.read_bytes()
-        convert("existe")
+        convert("existe", self.out)
         self.assertEqual(dest.read_bytes(),valid)
+        self.assertEqual(r.transfer_digest(dest), r.sha([dest]))
         # Flip a header byte, preserving size and modification time.
         stamp = dest.stat()
         broken = bytes([valid[0]^1]) + valid[1:]
         dest.write_bytes(broken)
         os.utime(dest,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
         print("Existing CHD header corrupted, length unchanged",len(broken))
-        self.assertIn("Réutilisation refusée",convert("erreur")[4])
+        self.assert_receipted_mismatch(e, tools)
         self.assertEqual(dest.read_bytes(),broken)
+        # Without a known digest, the real verifier must still inspect the CHD.
+        legacy = self.out / "legacy"
+        old_dest = legacy / "convertis" / e.target
+        old_dest.parent.mkdir(parents=True)
+        old_dest.write_bytes(broken)
+        self.assertIn("Réutilisation refusée", convert("erreur", legacy)[4])
+        self.assertEqual(old_dest.read_bytes(), broken)
+        with self.assertRaises(ValueError):
+            r.transfer_digest(old_dest)
         self.assertEqual(r.sha([cue,track]),source)
         print("Refused corrupted CHD. No overwrite, source unchanged, no temporary residue.")
 
@@ -231,7 +275,7 @@ class AuditTests(unittest.TestCase):
                     r.check_converter("maxcso", "tool", io.StringIO())
                 self.assertIn("Minimum required version is 1.13.0", translate(str(err.exception)))
             process.side_effect = r.subprocess.TimeoutExpired("probe", 10)
-            with self.assertRaisesRegex(ValueError, "0.265"):
+            with self.assertRaisesRegex(r.ConverterTimeout, "10 s"):
                 r.check_converter("chdman", "tool", io.StringIO())
 
     def test_unrecognized_build(self):
@@ -240,7 +284,7 @@ class AuditTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "empreinte inconnue"):
                 r.check_converter(key, path, io.StringIO())
 
-    @unittest.skipUnless(os.environ.get("DOLPHIN_TEST"), "Real Windows tool bundle not configured")
+    @unittest.skipUnless(os.environ.get("DOLPHIN_TEST"), "Real tool bundle not configured")
     def test_converter_builds(self):
         import sys
         for key in ("dolphin", "maxcso", "zarchive"):
@@ -286,15 +330,28 @@ class AuditTests(unittest.TestCase):
         # Starting with a real CSO, make only the block-size field invalid.
         e=self.entries()[str(src.relative_to(self.root))]
         dest=self.out/"convertis"/e.target
+        self.assertEqual(r.transfer_digest(dest), r.sha([dest]))
+        stamp=dest.stat()
         with dest.open("r+b") as f:
             f.seek(16)
             f.write((128).to_bytes(4,"little"))
+        os.utime(dest,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
         digest=r.sha([dest])
-        row,=r.execute(self.root,self.out,[e],{"maxcso":os.environ["MAXCSO_TEST"]},limit=1)
+        tools={"maxcso": os.environ["MAXCSO_TEST"]}
+        self.assert_receipted_mismatch(e, tools)
+        # An older copy without a receipt still gets the header check.
+        legacy=self.out/"legacy"
+        old_dest=legacy/"convertis"/e.target
+        old_dest.parent.mkdir(parents=True)
+        old_dest.write_bytes(dest.read_bytes())
+        row,=r.execute(self.root,legacy,[e],tools,limit=1)
         self.assertEqual(row[2],"erreur")
         self.assertIn("En-tête CSO",row[4])
         self.assertEqual(digest,r.sha([dest]))
-        for log in self.out.glob("conversion-*.log"):
+        self.assertEqual(digest,r.sha([old_dest]))
+        with self.assertRaises(ValueError):
+            r.transfer_digest(old_dest)
+        for log in legacy.glob("conversion-*.log"):
             self.assertNotIn("--decompress",log.read_text(encoding="utf-8"))
         self.assert_clean()
 

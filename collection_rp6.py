@@ -28,10 +28,12 @@ def _validate(r,g,source):
     row.update(revision=rev,notes=g["notes"])
     if row["identity"]=="Conflit à vérifier": row["kind"]="conflit"
     if not row["kind"] and ids.is_extra(row["system"],row["gid"]): row["kind"]="complément"
-    key=g.get("source_game_key")
-    if (source=="PC" and not row["kind"] and key!=row["game_key"]
-            and isinstance(key,str) and re.fullmatch("[a-f0-9]{32}",key)):
-        row["source_game_key"]=key
+    # Preserve the link for removing stale copies even when the game ID is unknown.
+    for field in ("source_game_key","converted_from"):
+        key=g.get(field)
+        if (source=="PC" and not row["kind"] and key!=row["game_key"]
+                and isinstance(key,str) and re.fullmatch("[a-f0-9]{32}",key)):
+            row[field]=key
     return row
 
 def save(r,out,source,games):

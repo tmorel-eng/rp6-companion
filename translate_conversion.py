@@ -23,6 +23,7 @@ _STATUS = {
     "espace insuffisant": "insufficient space",
     "sans gain": "no space saved",
     "annule": "cancelled",
+    "interrompu": "interrupted",
     "erreur": "error",
 }
 
@@ -66,6 +67,10 @@ _AUDIT = {
 }
 
 _CONVERSION = {
+    "Sortie différente du SHA-256 enregistré.": "Output differs from the recorded SHA-256 hash.",
+    "Fichier temporaire ou chemin non sûr.": "Temporary file or unsafe path.",
+    "Preuve de conversion absente ou non concordante.": "Missing or mismatched conversion receipt.",
+    "RP6_CONVERTER_TIMEOUT_SECONDS doit être un nombre positif et fini.": "RP6_CONVERTER_TIMEOUT_SECONDS must be a finite positive number.",
     "Annulé": "Cancelled",
     "Annulé.": "Cancelled.",
     "\nAnnulé.": "\nCancelled.",
@@ -202,6 +207,7 @@ _PREFIX = {
 }
 
 _PATTERN = (
+    (r"Vérification interrompue — délai dépassé \(([+\de.-]+) s\)\.",r"Verification interrupted — timed out (\1 s)."),
     (r"(.+) — empreinte inconnue\. Utiliser la version vérifiée du guide\.", r"\1 — unknown build. Use the verified build linked in the guide."),
     (r"(.+) — version trop ancienne\. Minimum requis ([\d.]+)\.", r"\1 — too old. Minimum required version is \2."),
     (r"(.+) — version non reconnue\. Minimum requis ([\d.]+)\.", r"\1 — unrecognized version. Minimum required version is \2."),

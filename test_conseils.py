@@ -188,14 +188,26 @@ class Parcours(unittest.TestCase):
         self.assertEqual(len(scan()[1]),1)
 
     def test_pas_de_lien_si_ecriture_du_recu_echoue(self):
-        src=ids.game("ps2","Jeu [SLES-12345].iso")
-        dest=self.out/"convertis"/"Jeu.chd"
-        dest.parent.mkdir()
-        dest.write_bytes(b"sortie de test")
-        ids.remember(self.out,dest,dict(src,game_key="1"*32))
-        _,output=atelier.export_after(r,self.out,[src],[(src["path"],dest.name,"converti")],lambda s:None)
-        self.assertNotIn("source_game_key",output)
-        self.assertFalse(output["gid"])
+        (self.root/"Test [000500001010ED00].wud").write_bytes(wud())
+        entries,_=r.scan(self.root,wiiu=True)
+        raw=ids.entries(r,entries,self.root,self.out,lambda:False)
+        success=r.execute(self.root,self.out,entries,{},say=lambda s:None)
+        linked=atelier.export_after(r,self.out,raw,success)
+        self.assertEqual(linked[1]["source_game_key"],raw[0]["game_key"])
+        other=[dict(raw[0],game_key="1"*32)]
+        self.assertEqual(atelier.export_after(r,self.out,other,success),other)
+        with patch.object(ids,"record_verified",side_effect=OSError("Écriture refusée")) as publish:
+            failed=r.execute(self.root,self.out,entries,{},say=lambda s:None)
+        publish.assert_called_once()
+        self.assertEqual(failed[0][2],"erreur")
+        self.assertEqual(atelier.export_after(r,self.out,linked,failed),raw)
+        # A stale success report cannot restore a card without an active receipt.
+        self.assertEqual(atelier.export_after(r,self.out,linked,success),raw)
+        dest=self.out/"convertis"/success[0][1]
+        self.assertTrue(dest.is_file())
+        self.assertFalse(ids._record(self.out,dest).exists())
+        ids._record(self.out,dest).with_suffix(".revoked").unlink()
+        self.assertEqual(atelier.export_after(r,self.out,linked,success),raw)
 
     def test_aucun_acces_aux_copies_depuis_import(self):
         path=self.out/"audit.json"
