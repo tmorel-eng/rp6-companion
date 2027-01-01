@@ -431,8 +431,10 @@ def convert_one(e,root,out,tools,stop,log):
             desc=t/("restore.gdi" if e.method=="gdi" else "restore.cue")
             args=[tool,"extractcd","-i",result,"-o",desc]
             if e.method=="cd":
-                args+=["-ob",t/"restore.bin"]
-                if len(e.refs)>1: args+=["-sb"]
+                if len(e.refs)>1:
+                    args+=["-ob",t/"restore (Track %t).bin","-sb"]
+                else:
+                    args+=["-ob",t/"restore.bin"]
             else: args+=["-sb"]
             run(args,log,stop)
             restored_refs=descriptor(desc,t)

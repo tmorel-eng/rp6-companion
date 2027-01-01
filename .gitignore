@@ -55,3 +55,4 @@
 !/android/res/drawable/
 /android/res/drawable/*
 !/android/res/drawable/icon.xml
+!/.github/workflows/converters.yml
